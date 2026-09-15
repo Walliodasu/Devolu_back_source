@@ -525,9 +525,25 @@ avec sa citation* — **validé mot pour mot** (voir tests, plus bas).
 
 **Sortie** : `ReferentielSnapshot().quotite_usufruit(67, date(2026,9,15))` retourne `2/5`, avec sa
 citation (`CGI-669`, extrait, URL Légifrance) accessible via `citations()` — le critère du CDC,
-vérifié mot pour mot. `poe check` vert (159 tests), couverture `domain/` toujours 100 %,
-`adapters/memory/` 97 % (le reste : chemins défensifs sur un référentiel volontairement corrompu,
+vérifié mot pour mot. `poe check` vert (161 tests), couverture `domain/` toujours 100 %,
+`adapters/memory/` 98 % (le reste : chemins défensifs sur un référentiel volontairement corrompu,
 non testés — valeur limitée pour un POC).
+
+**Vérification indépendante** (sous-agent distinct, comparaison valeur par valeur du YAML contre
+`docs/referentiel-articles.md` plutôt qu'une relecture du code, plus une tentative active
+d'injection Cypher pour vérifier que les tests de sécurité détectent réellement une violation) :
+**verdict JAUNE**, 2 constats, tous deux corrigés le jour même. **Aucune erreur de transcription
+juridique trouvée** (le point le plus important de cet audit, qui aurait valu un ROUGE automatique).
+(1) `bitemporel_select.visible()` ne détectait pas un chevauchement de deux versions d'une même
+règle et retournait silencieusement le premier candidat trouvé dans l'ordre de la liste — donc
+dans l'ordre du fichier YAML — plutôt que de signaler l'incohérence ; sans effet aujourd'hui
+(aucun chevauchement réel dans les 10 fichiers), mais contraire à la NFR « signaler, jamais
+approximer » dès qu'une réforme mal saisie ou Neo4j (P5, seconde source) en introduirait un.
+Corrigé : nouvelle exception `ReferentielAmbigu`, levée si plus d'un candidat est visible à la même
+date. (2) Le port n'exposait aucune méthode `bareme_reserve()` symétrique à `bareme_usufruit()` :
+`BaremeReserve` (et son `article_code = "CCIV-913"`) existait dans le modèle et était chargé, mais
+un futur résolveur n'avait aucun moyen de le citer via le port. Corrigé, sur le modèle exact de
+`bareme_usufruit`.
 
 ---
 

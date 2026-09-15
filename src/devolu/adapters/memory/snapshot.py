@@ -302,12 +302,16 @@ class ReferentielSnapshot:
                 return palier.pct_usufruit
         raise AssertionError("barème d'usufruit mal formé : aucun palier ouvert en dernier")
 
+    def bareme_reserve(self, as_of: date) -> BaremeReserve:
+        resultat = visible(self._baremes_reserve, as_of)
+        if resultat is None:
+            raise KeyError(f"aucun barème de réserve visible au {as_of}")
+        return resultat
+
     def reserve(self, nb_enfants: int, as_of: date) -> Fraction:
         if nb_enfants < 1:
             raise ValueError("la réserve héréditaire des descendants suppose au moins un enfant")
-        bareme_actif = visible(self._baremes_reserve, as_of)
-        if bareme_actif is None:
-            raise KeyError(f"aucun barème de réserve visible au {as_of}")
+        bareme_actif = self.bareme_reserve(as_of)
 
         resultat: Fraction | None = None
         for palier in sorted(bareme_actif.paliers, key=lambda p: p.nb_enfants_min):

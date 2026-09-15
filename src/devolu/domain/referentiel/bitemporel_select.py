@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Protocol
 
+from devolu.domain.errors import ReferentielAmbigu
 from devolu.domain.values import Bitemporel
 
 
@@ -22,14 +23,19 @@ class PorteBitemporel(Protocol):
 
 
 def visible[T: PorteBitemporel](candidats: Sequence[T], as_of: date) -> T | None:
-    """Le premier candidat visible à `as_of` parmi une liste de versions datées d'une même règle.
+    """L'unique candidat visible à `as_of` parmi une liste de versions datées d'une même règle.
 
-    Ne présuppose aucun tri préalable de `candidats` (`visible_a` filtre indépendamment chaque
-    candidat) et retourne le premier trouvé dans l'ordre fourni — les listes construites depuis
-    `referentiel/*.yaml` ne contiennent en pratique qu'une version par valeur au millésime actuel,
-    donc l'ordre n'a pas encore d'effet observable ; il en aura un dès qu'une seconde version
-    datée sera chargée (une réforme, par exemple)."""
-    for candidat in candidats:
-        if candidat.bitemporel.visible_a(as_of):
-            return candidat
-    return None
+    Les versions réelles d'une règle ne se chevauchent jamais dans le temps : une réforme ferme
+    l'ancienne version le jour même où la nouvelle s'ouvre. Si **plus d'un** candidat est visible
+    à `as_of`, ce n'est donc jamais un cas légitime — c'est une saisie incohérente du référentiel
+    (typiquement un `valid_to` oublié sur l'ancienne version) — et `ReferentielAmbigu` est levée
+    plutôt que de retourner silencieusement le premier trouvé dans l'ordre de la liste (trouvé par
+    la vérification indépendante de la phase P3 : c'était le comportement précédent, contraire à
+    la NFR « signaler, jamais approximer »)."""
+    trouves = [candidat for candidat in candidats if candidat.bitemporel.visible_a(as_of)]
+    if len(trouves) > 1:
+        raise ReferentielAmbigu(
+            f"{len(trouves)} versions visibles simultanément au {as_of} : {trouves!r} — "
+            "vérifier les `valid_from`/`valid_to` du référentiel"
+        )
+    return trouves[0] if trouves else None

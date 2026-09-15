@@ -94,6 +94,15 @@ def test_reserve_selon_nombre_enfants(
     assert referentiel.reserve(nb_enfants, AS_OF) == reserve_attendue
 
 
+def test_bareme_reserve_expose_son_article(referentiel: ReferentielSnapshot) -> None:
+    """Régression trouvée par la vérification indépendante de la phase P3 : le port n'exposait
+    aucun moyen de citer l'art. 913 en même temps que la fraction de réserve."""
+    b = referentiel.bareme_reserve(AS_OF)
+    assert b.article_code == "CCIV-913"
+    citations = referentiel.citations([b.article_code])
+    assert len(citations) == 1
+
+
 def test_reserve_refuse_zero_enfant(referentiel: ReferentielSnapshot) -> None:
     with pytest.raises(ValueError, match="au moins un enfant"):
         referentiel.reserve(0, AS_OF)

@@ -21,6 +21,7 @@ from typing import Protocol
 from devolu.domain.referentiel.models import (
     Abattement,
     Bareme,
+    BaremeReserve,
     BaremeUsufruit,
     Citation,
     Condition,
@@ -49,6 +50,14 @@ class ReferentielReader(Protocol):
         """La quotité d'usufruit (fraction exacte, décision D4) pour un usufruitier de cet âge
         révolu (ADR-014), à la date `as_of`. La nue-propriété est son complément
         (`Fraction(1) - quotite_usufruit(...)`), jamais une donnée séparée."""
+        ...
+
+    def bareme_reserve(self, as_of: date) -> BaremeReserve:
+        """Le barème de la réserve héréditaire (C. civ. art. 913) en vigueur à la date `as_of` —
+        avec son `article_code`, comme `bareme_usufruit`. Sans cette méthode, un appelant qui a
+        besoin de citer l'art. 913 en même temps que la fraction de réserve (`reserve()`
+        ci-dessous) n'avait aucun moyen de le faire via le port : trouvé par la vérification
+        indépendante de la phase P3, alors que le modèle `BaremeReserve` existait déjà."""
         ...
 
     def reserve(self, nb_enfants: int, as_of: date) -> Fraction:

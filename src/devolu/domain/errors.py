@@ -27,6 +27,13 @@ class ReferentielIncomplet(DomainError):
     demandée — jamais remplacé par une valeur par défaut silencieuse."""
 
 
+class ReferentielAmbigu(DomainError):
+    """Plus d'une version d'une même règle est visible à la même date — typiquement un `valid_to`
+    oublié sur l'ancienne version lors de l'ajout d'une réforme. Trouvé par la vérification
+    indépendante de la phase P3 : sans cette erreur, le référentiel retournait silencieusement le
+    premier candidat trouvé dans l'ordre du fichier YAML plutôt que de signaler le chevauchement."""
+
+
 class RepartitionIncoherente(DomainError):
     """La somme des quotes-parts d'une répartition ne vaut pas exactement 1 (décision D4,
     ADR-004)."""
