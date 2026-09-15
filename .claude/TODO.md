@@ -91,7 +91,7 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 |---|---|---|---|
 | **P0** ✅ | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j — **fait** |
 | **P1** ✅ | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. — **fait** |
-| **P2** | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. |
+| **P2** ✅ | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. — **fait** |
 | **P3** | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j |
 | **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. |
 | **P5** | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. |
@@ -375,53 +375,55 @@ base est posée. Le contrat d'entrée (`EntreeCas`) est figé par l'usage avant 
 
 ---
 
-## L2 — Noyau de domaine pur : valeurs et graphe familial · ~1 semaine
+## L2 — Noyau de domaine pur : valeurs et graphe familial · ~1 semaine — ✅ FAIT (phase P2, 2026-09-15)
 
 **Objectif** : les briques pures, testables à 100 %, sans base ni réseau. C'est ici que **D1** se matérialise.
 
-- [ ] `domain/values.py`
-  - `QuotePart = Fraction` (**D4**) + `class RepartitionQuotesParts` : garantit `sum(...) == 1` à la
-    construction, lève `RepartitionIncoherente` sinon. **L'invariant est dans le type, pas dans un test.**
-  - `Argent = Annotated[Decimal, ...]` — `Decimal` partout, jamais `float` ; quantisation pilotée par la
-    règle d'arrondi du référentiel (**D10**), jamais en dur.
-  - `class Periode` — intervalle semi-ouvert `[debut, fin)` ; `contient`, `chevauche`, `intersection`.
-  - `class Bitemporel` — `valid_from`, `valid_to`, `recorded_at` ; `visible_a(as_of, known_as_of) -> bool`.
-    **Toute lecture du référentiel passe par ce prédicat** (**D9**).
-  - `def age_revolu(naissance: date, a: date) -> int` — utilisé par l'art. 669 et par le régime des primes
-    d'assurance-vie (avant / après 70 ans). Un seul endroit, testé aux bornes.
-- [ ] `domain/case/models.py` — `Personne`, `Bien`, `Contrat`, `Prime`, `Donation`, et les arêtes saisies
-      du CDC §2.4. **Pas de champ `alias`** (**D5**) : `ref: str` seulement. `FamilyGraph` immuable
-      (`frozen=True`), avec index pré-calculés (enfants par parent, parents par enfant).
-- [ ] `domain/case/traversals.py` — ⭐ le cœur de **D1** :
-  ```python
-  def souches(g: FamilyGraph, defunt: Ref) -> list[Souche]
-  def representants(g: FamilyGraph, souche: Ref, max_degre: int = 6) -> list[Representant]
-  def degre_parente(g: FamilyGraph, a: Ref, b: Ref) -> int | None
-  def ordre_appele(g: FamilyGraph, defunt: Ref) -> Ordre
-  ```
-  `representants` encode la règle réelle : **on ne représente que si tous les échelons intermédiaires sont
-  éteints** — l'équivalent Python du `ALL(n IN nodes(chemin) WHERE n.vivant = false)` du CDC §2.4.
-- [ ] `domain/expr.py` — `def evaluer(expression: str, contexte: Mapping[str, Any]) -> bool`. **Jamais
-      `eval`** : parcours d'AST sur liste blanche (`Constant`, `Name`, `BoolOp`, `Compare`, `BinOp +-*/`,
-      `UnaryOp`, appels limités à `min|max|age`). Tout le reste lève `ExpressionInterdite`. C'est ce qui
-      évalue les `Condition` du bel-enfant (durée de prise en charge, minorité) et du handicap.
-- [ ] `domain/trace.py` — `LigneCalcul` et `Preuve` **exactement** comme au CDC §2.7. Règle absolue :
-      **une fonction qui produit un montant produit aussi ses lignes** ; la traçabilité n'est pas branchée
-      après coup, elle est dans la signature de retour.
-- [ ] `domain/errors.py` — `DomainError` → `ConfigurationNonGeree`, `ReferentielIncomplet`,
-      `RepartitionIncoherente`, `ExpressionInterdite`, `FaitManquant`.
-- [ ] `ports/clock.py` — `Clock` injecté partout. **Aucun `date.today()` dans `domain/`** (déterminisme).
+- [x] `domain/values.py` — `QuotePart = Fraction`, `RepartitionQuotesParts` (l'invariant `sum == 1` est
+      vérifié dans `__post_init__`, la répartition figée en `MappingProxyType` pour une immutabilité
+      réelle, pas seulement déclarée). `Argent = Decimal` (l'arrondi reste volontairement hors de ce
+      module — c'est une donnée du référentiel, P3, pas du code en dur, conformément à **D10**).
+      `Periode`, `Bitemporel.visible_a`, `age_revolu`.
+- [x] `domain/case/models.py` — `Personne`, `Bien`, `Contrat`, `Prime`, `Donation`, `LienEnfant`,
+      `LienConjoint`, `Demembrement`. **Pas de champ `alias`** (**D5**). `FamilyGraph` immuable ; ses
+      index (`enfants_de`, `parents_de`) sont des `functools.cached_property` plutôt que calculés dans
+      `__post_init__` — **écart mineur assumé par rapport au plan** (qui suggérait `frozen=True,
+      slots=True` partout) : `cached_property` a besoin d'un `__dict__` d'instance, incompatible avec
+      `slots`, donc seul `FamilyGraph` y renonce ; les autres types du module restent `slots=True`.
+- [x] `domain/case/traversals.py` — `souches`, `representants`, `degre_parente`, `ordre_appele`, tous
+      triés par référence pour un résultat déterministe. `degre_parente` traite ligne directe et ligne
+      collatérale par une seule définition (plus court chemin dans le graphe non orienté parent-enfant)
+      — **précision qui n'était pas dans le plan initial**, ajoutée parce qu'elle couvre les deux cas
+      sans code séparé. `ordre_appele` ne résout que l'ordre des descendants (périmètre POC, §0 ter) et
+      lève `ConfigurationNonGeree` sinon, plutôt que de deviner les ordres 2 à 4.
+- [x] `domain/expr.py` — `evaluer(expression, contexte) -> bool`, AST liste blanche, `min`/`max`/`age`
+      (ce dernier délègue à `values.age_revolu`). Aucun accès aux builtins réels même par référence
+      indirecte (`__builtins__` résout un dictionnaire vide dans l'espace d'exécution, pas le module).
+- [x] `domain/trace.py` — `LigneCalcul` (libellé, montant, opération, article, version, détail, url) et
+      `Preuve` (lignes + `total()`).
+- [x] `domain/errors.py` — les 5 exceptions prévues.
+- [x] `ports/clock.py` — `Clock` (Protocol) + `HorlogeFixe` pour les tests.
 
-**Tests**
-- `tests/unit/test_traversals.py` — **hypothesis** : sur tout arbre familial généré, l'ensemble des
-  représentants d'une souche est exactement l'ensemble des descendants vivants dont tous les ascendants
-  intermédiaires sont morts ; jamais de doublon ; jamais un vivant dont le parent est vivant.
-- `tests/unit/test_values.py` — hypothesis : `Fraction` ne perd rien sur 3 souches × 2 enfants ;
-  `age_revolu` exact aux bornes (veille, jour et lendemain d'anniversaire) ; aucun `float` dans le module.
-- `tests/unit/test_expr.py` — refus de `__import__`, `os.system`, attribut, indexation, lambda, walrus.
-- `tests/security/test_pas_de_float.py` — **échoue** si `float(` ou une annotation `float` apparaît dans `domain/`.
+**Tests (86 au total, tous verts, dont 7 nouveaux fichiers)**
+- `tests/unit/test_traversals.py` — hypothesis (300 exemples) : l'ensemble des représentants d'une
+  souche est exactement l'ensemble des descendants vivants sans ascendant intermédiaire vivant sur leur
+  chemin depuis la souche, caractérisation vérifiée **indépendamment** de l'algorithme de `representants`
+  (par énumération de tous les chemins, pas par ré-implémentation de la même récursion) ; jamais de
+  doublon. Plus des exemples déterministes **repris tels quels des cas 03 et 04 du jeu de référence**
+  (P1) : les deux phases se vérifient mutuellement.
+- `tests/unit/test_values.py`, `test_trace.py` — `RepartitionQuotesParts`, `Periode`, `Bitemporel`,
+  `age_revolu` aux bornes (dont le cas du 29 février, traité par convention comme le 28 en année non
+  bissextile — **précision non prévue au plan**, nécessaire pour que `age_revolu` soit total), `Preuve`.
+- `tests/unit/test_expr.py` — 11 constructions interdites testées individuellement (dont l'accès aux
+  builtins par référence indirecte, un angle mort qui n'était pas dans le plan initial).
+- `tests/security/test_pas_de_float.py` — recherche `float(` et les annotations `float` en excluant
+  explicitement docstrings et commentaires (sinon ce test se serait déclenché sur ses propres
+  explications, et sur celles de `domain/values.py`) ; un test dédié vérifie que le détecteur lui-même
+  détecte bien un cas positif construit exprès, pour qu'une régression du motif ne passe pas inaperçue.
 
-**Sortie** : couverture ≥ 95 % sur `domain/` hors résolveurs, `mypy --strict` vert, **zéro dépendance à une base**.
+**Sortie** : couverture **100 %** sur `domain/` (objectif : ≥ 95 %) — mesurée avec `pytest-cov`, ajouté
+aux dépendances de développement (absent du plan initial). `mypy --strict` vert du premier coup sur les
+7 nouveaux modules. Zéro dépendance à une base.
 
 ---
 

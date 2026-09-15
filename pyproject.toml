@@ -34,6 +34,7 @@ dev = [
     "pip-audit>=2.7",
     "poethepoet>=0.29",
     "types-pyyaml>=6.0",
+    "pytest-cov>=6.0",
 ]
 
 [build-system]
