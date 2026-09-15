@@ -788,6 +788,39 @@ directe — voir sa `note`), **zéro LLM dans le chemin**. `poe check` vert (257
 `domain/` 97 % (`r2_liquidation.py` 95 %, `r3_fiscalite.py` 93 % — branches non exercées par les 9 cas :
 variante `usufruit_total`, legs d'un tiers autre que le défunt, années bissextiles du rappel fiscal).
 
+**Vérification indépendante** (sous-agent distinct, relecture du droit fiscal réel plutôt que des
+tests déjà écrits) : **verdict ROUGE, corrigé le jour même.** Le cœur de R2/R3 (double liquidation du
+rappel fiscal ADR-012, barème de l'usufruit, corrections `assiette_fiscale`/`abattement_residuel`,
+citations d'article) a été confirmé sain par recalcul manuel indépendant sur plusieurs cas. Deux vrais
+défauts silencieux trouvés, les deux violant directement la NFR « aveu d'ignorance » (une
+configuration non couverte doit être signalée, jamais approximée) :
+1. **Abattement compté deux fois** quand un même bénéficiaire touche par plus d'un canal
+   (succession civile, legs, excédent art. 757 B) : `calculer_droits` traitait ces trois canaux
+   comme des boucles indépendantes, chacune attribuant son propre abattement plein sans savoir ce
+   qu'un autre canal avait déjà accordé — sous-évaluait les droits dus de **20 000,00 €** pile sur
+   le scénario qui l'a démontré (200 000 € par succession + 130 500 € de prime versée à 75 ans,
+   même enfant unique bénéficiaire des deux). Le cas 09 documentait déjà ce trou dans sa propre
+   `note` (« un cas combinant assurance-vie et succession civile devrait partager ce même
+   abattement... ») mais le code, lui, ne signalait rien. **Corrigé** : `calculer_droits` détecte
+   désormais, avant tout calcul, tout bénéficiaire présent sur plus d'un canal partageant
+   l'abattement (part civile non nulle comptée, part civile nulle ignorée pour ne pas casser le cas
+   09 lui-même) et lève `ConfigurationNonGeree` plutôt que de calculer un montant faux avec la même
+   confiance apparente qu'un montant juste.
+2. **`classifier_lien_parente` retombait sur `"autre"` (60 % dès le premier euro) pour un
+   frère/sœur ou un neveu/nièce**, alors que `referentiel/abattements.yaml` et `baremes.yaml`
+   chargent et vérifient ces abattements/barèmes depuis la phase P3 — un legs à une sœur était
+   surtaxé de **23 656,00 €** par cette confusion (60 % sur 98 406 € au lieu de 35 %/45 % sur
+   84 068 €). **Corrigé** : le classificateur détecte désormais frère/sœur (parent commun) et
+   neveu/nièce (un parent du bénéficiaire est frère/sœur du donateur) via le graphe
+   (`parents_de`), sans deviner ; `bareme_neveu_niece` (55 %, manquant du référentiel malgré son
+   abattement déjà chargé) ajouté et vérifié (CGI art. 777/779 V). Un parent plus éloigné reste
+   hors périmètre et retombe sur `"autre"` — approximation non signalée encore ouverte pour ce cas
+   précis, documentée dans le docstring du classificateur.
+
+Régressions ajoutées : `tests/unit/test_assurance_vie.py::test_beneficiaire_757b_et_succession_civile_signale_plutot_que_double_compter`,
+`tests/unit/test_classification_lien_parente.py` (4 tests, dont la reproduction exacte du legs à
+la sœur surtaxé). `poe eval` recontrôlé après correctif : toujours **8/8 au centime**, 262 tests.
+
 ---
 
 ## L6 — R4 scénarios et API FastAPI · ~1,5 semaine

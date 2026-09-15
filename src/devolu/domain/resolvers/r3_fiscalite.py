@@ -27,6 +27,7 @@ from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP, Decimal
 
 from devolu.domain.case.models import Contrat, FamilyGraph, Prime
+from devolu.domain.errors import ConfigurationNonGeree
 from devolu.domain.referentiel.models import Bareme, RegleArrondi
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.resolvers.r2_liquidation import Liquidation
@@ -122,10 +123,16 @@ def classifier_lien_parente(graphe: FamilyGraph, donateur: Ref, beneficiaire: Re
     n'arrivent pas déjà étiquetés par R1 (contrairement aux héritiers civils, dont le
     `lien_parente` est fixé par la dévolution elle-même).
 
-    Périmètre du POC : seuls enfant, conjoint et partenaire de PACS sont distingués ; tout le
-    reste retombe sur `"autre"` (non-parent, 60 % dès le premier euro) — frère/sœur, neveu/nièce
-    et parent éloigné ne sont exercés par aucun des 9 cas et attendent une extension du
-    classificateur plutôt qu'une tentative de deviner un degré non testé."""
+    Périmètre du POC : enfant, conjoint, partenaire de PACS, frère/sœur (parent commun avec le
+    donateur) et neveu/nièce (un parent du bénéficiaire est frère ou sœur du donateur) sont
+    distingués — ces deux derniers via le graphe (`parents_de`), pas devinés : le référentiel les
+    charge et les vérifie depuis la phase P3 (`abattement_frere_soeur`, `bareme_freres_soeurs`,
+    `abattement_neveu_niece`), il serait donc faux de les faire retomber sur `"autre"` (60 % dès le
+    premier euro) simplement parce qu'aucun des 9 cas ne les exerce — trouvé par la vérification
+    indépendante de la phase L5 (ROUGE) : un legs à une sœur était surtaxé de 23 656 € faute de
+    cette détection. Un parent éloigné (au-delà de neveu/nièce) reste hors périmètre et retombe sur
+    `"autre"`, ce qui reste une approximation non signalée pour ce cas précis — voir
+    `.claude/TODO.md`, L5, pour son extension."""
     if beneficiaire in graphe.enfants_de.get(donateur, ()):
         return "enfant"
     lien_conjoint = graphe.conjoint_de(donateur)
@@ -133,6 +140,16 @@ def classifier_lien_parente(graphe: FamilyGraph, donateur: Ref, beneficiaire: Re
         return "conjoint"
     if graphe.partenaire_pacs_de(donateur) == beneficiaire:
         return "partenaire_pacs"
+
+    parents_donateur = set(graphe.parents_de.get(donateur, ()))
+    parents_beneficiaire = set(graphe.parents_de.get(beneficiaire, ()))
+    if parents_donateur and parents_donateur & parents_beneficiaire:
+        return "frere_soeur"
+    for parent in parents_beneficiaire:
+        parents_du_parent = set(graphe.parents_de.get(parent, ()))
+        if parents_donateur and parents_donateur & parents_du_parent:
+            return "neveu_niece"
+
     return "autre"
 
 
@@ -477,6 +494,56 @@ def _assiette_fiscale(
     return total, lignes
 
 
+def _verifier_pas_de_canal_partage(
+    graphe: FamilyGraph,
+    defunt: Ref,
+    variante: DevolutionVariante | None,
+    liquidation: Liquidation | None,
+) -> None:
+    """Chaque canal de transmission qui passe par `_calculer_droits_transmission` (succession
+    civile, legs, excédent 757 B de l'assurance-vie) attribue son propre abattement plein, sans
+    savoir ce qu'un autre canal a déjà accordé au même bénéficiaire — alors que ces canaux
+    partagent en réalité un seul et même abattement par lien de parenté (art. 757 B : l'excédent
+    est « ajouté aux autres biens du défunt », donc soumis au même abattement, pas à un second).
+    Additionner les canaux sans les faire communiquer sous-évaluerait les droits dus — trouvé par
+    la vérification indépendante de la phase L5 (ROUGE). En l'absence d'un partage d'abattement
+    implémenté, un bénéficiaire sur plus d'un canal est donc signalé, jamais calculé faux en
+    silence (NFR « aveu d'ignorance »)."""
+    canaux_par_beneficiaire: dict[Ref, list[str]] = {}
+
+    def _enregistrer(beneficiaire: Ref, canal: str) -> None:
+        canaux_par_beneficiaire.setdefault(beneficiaire, []).append(canal)
+
+    if variante is not None and liquidation is not None:
+        for heritier in variante.heritiers:
+            if heritier.demembrement == "usufruit_total":
+                continue
+            # Une part civile nulle (masse partageable vide, ex. cas 09) ne consomme réellement
+            # aucun abattement : ne compte pas comme un canal en collision avec un autre.
+            if liquidation.parts_brutes.get(heritier.ref, Decimal("0")) > 0:
+                _enregistrer(heritier.ref, "succession civile")
+
+    for legs in graphe.legs:
+        if legs.consenti_par == defunt and legs.montant > 0:
+            _enregistrer(legs.consenti_a, "legs")
+
+    for contrat in graphe.contrats:
+        if contrat.souscripteur != defunt:
+            continue
+        if any(_apres_70(p) for p in contrat.primes):
+            for beneficiaire in contrat.beneficiaires:
+                _enregistrer(beneficiaire, "assurance-vie (art. 757 B, excédent)")
+
+    for beneficiaire, canaux in canaux_par_beneficiaire.items():
+        if len(canaux) > 1:
+            raise ConfigurationNonGeree(
+                f"{beneficiaire!r} reçoit par plusieurs canaux qui partagent le même abattement "
+                f"successoral ({', '.join(canaux)}) : le partage de l'abattement entre ces canaux "
+                "n'est pas implémenté (voir eval/cases/09-assurance-vie-eclatee.json, note) — les "
+                "calculer séparément sous-évaluerait les droits dus."
+            )
+
+
 def calculer_droits(
     graphe: FamilyGraph,
     defunt: Ref,
@@ -489,6 +556,7 @@ def calculer_droits(
     sont `None` quand le cas ne comporte aucune dévolution civile résolue (ex. cas 09, 12 : un
     contrat d'assurance-vie ou un legs isolés — voir décision D6, l'assurance-vie ne dépend jamais
     d'une dévolution civile pour exister)."""
+    _verifier_pas_de_canal_partage(graphe, defunt, variante, liquidation)
     arrondi = ref.regle_arrondi("droits_succession", as_of)
     resultats: list[DroitsHeritier] = []
 

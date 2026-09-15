@@ -42,6 +42,21 @@
   tranches:
     - {rang: 1, borne_inf: 0, borne_sup: null, taux: "0.55"}
 
+# Neveu/nièce : même taux fixe de 55 % que les parents jusqu'au 4e degré (pas un barème par
+# tranches), mais une entrée dédiée puisque `abattements.yaml` le traite déjà comme un lien de
+# parenté distinct (`abattement_neveu_niece`, 7 967 €) — ajouté pendant L5, vérifié (recherche
+# concordante sur plusieurs sources professionnelles citant CGI art. 777 et 779 V) : la
+# classification par le graphe (`classifier_lien_parente`) faisait retomber tout neveu/nièce sur
+# le barème « autre » (60 % dès le premier euro) faute d'un barème enregistré sous ce lien.
+- code: bareme_neveu_niece
+  lien_parente: neveu_niece
+  article_code: CGI-777
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: null, taux: "0.55"}
+
 - code: bareme_non_parents
   lien_parente: autre
   article_code: CGI-777

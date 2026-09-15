@@ -11,8 +11,13 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
-from devolu.domain.case.models import Contrat, FamilyGraph, LienEnfant, Personne, Prime
+from devolu.domain.case.models import Bien, Contrat, FamilyGraph, LienEnfant, Personne, Prime
+from devolu.domain.errors import ConfigurationNonGeree
+from devolu.domain.resolvers.r1_devolution import resoudre_devolution
+from devolu.domain.resolvers.r2_liquidation import liquider
 from devolu.domain.resolvers.r3_fiscalite import calculer_droits
 
 AS_OF = date(2026, 9, 15)
@@ -155,3 +160,41 @@ def test_enfant_beneficiaire_990i_classifie_correctement() -> None:
     # 50 000 - 30 500 (abattement 757 B) = 19 500 € rejoignent le régime successoral d'alice
     # (enfant, abattement 100 000 € jamais entamé ici) : entièrement absorbés, aucun droit.
     assert alice.droits_dus == Decimal("0")
+
+
+def test_beneficiaire_757b_et_succession_civile_signale_plutot_que_double_compter() -> None:
+    """Correctif ROUGE (vérification indépendante, phase L5) : un même bénéficiaire qui reçoit à
+    la fois par la succession civile et par l'excédent de l'art. 757 B se voyait accorder DEUX
+    abattements pleins de 100 000 € au lieu d'un seul — l'excédent 757 B rejoint pourtant le même
+    régime successoral (« ajouté aux autres biens du défunt »), donc le même abattement. Faute
+    d'un partage d'abattement implémenté, le moteur doit signaler cette configuration plutôt que
+    sous-évaluer silencieusement les droits dus (constaté : 20 000,00 € de moins que le montant
+    réel sur le scénario qui a révélé le défaut)."""
+    personnes = {
+        "paul": Personne(ref="paul", vivant=False),
+        "alice": Personne(ref="alice", vivant=True),
+    }
+    liens_enfant = (LienEnfant(enfant="alice", parent="paul"),)
+    biens = (Bien(ref="bien1", proprietaire="paul", valeur_pleine_propriete=Decimal("200000")),)
+    contrat = Contrat(
+        ref="c1",
+        souscripteur="paul",
+        primes=(
+            Prime(
+                ref="p1",
+                montant=Decimal("130500"),
+                date_versement=AS_OF,
+                age_souscripteur_au_versement=75,
+            ),
+        ),
+        beneficiaires=("alice",),
+    )
+    graphe = FamilyGraph(
+        personnes=personnes, liens_enfant=liens_enfant, biens=biens, contrats=(contrat,)
+    )
+    devolution = resoudre_devolution(graphe, "paul", AS_OF, "sans_objet", REFERENTIEL)
+    variante = devolution.variantes[0]
+    liquidation = liquider(graphe, "paul", variante, AS_OF, REFERENTIEL)
+
+    with pytest.raises(ConfigurationNonGeree):
+        calculer_droits(graphe, "paul", AS_OF, REFERENTIEL, variante, liquidation)
