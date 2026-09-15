@@ -1,0 +1,16 @@
+# Liens de parenté et codes assimilés (assurance-vie, handicap) utilisés comme clés de recherche
+# par abattements.yaml et baremes.yaml. `ordre` renvoie à C. civ. art. 734 (1 = descendants) ;
+# `null` quand la notion d'ordre ne s'applique pas (conjoint, assurance-vie, handicap — ce dernier
+# n'est pas un lien de parenté mais une qualité de la personne, modélisé ici comme un pseudo-lien
+# pour rester dans un seul point de recherche).
+
+- {code: enfant, libelle: Enfant (vivant ou représenté), degre: 1, ordre: 1}
+- {code: conjoint, libelle: Conjoint survivant, degre: null, ordre: null}
+- {code: partenaire_pacs, libelle: Partenaire de PACS survivant, degre: null, ordre: null}
+- {code: frere_soeur, libelle: Frère ou sœur, degre: 2, ordre: 2}
+- {code: neveu_niece, libelle: Neveu ou nièce (par représentation d'un frère ou d'une sœur), degre: 3, ordre: 2}
+- {code: parent_eloigne, libelle: Parent jusqu'au 4e degré, degre: null, ordre: null}
+- {code: autre, libelle: "Non-parent (dont : bel-enfant non adopté, voir ADR-015)", degre: null, ordre: null}
+- {code: handicap, libelle: Personne handicapée (qualité, pas un lien de parenté), degre: null, ordre: null}
+- {code: assurance_vie_990i, libelle: "Bénéficiaire d'assurance-vie, primes avant 70 ans", degre: null, ordre: null}
+- {code: assurance_vie_757b, libelle: "Bénéficiaire d'assurance-vie, primes après 70 ans", degre: null, ordre: null}

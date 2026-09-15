@@ -1,0 +1,165 @@
+# Articles du référentiel — millésime 2026-09-15 (voir .claude/TODO.md, décision Q3).
+#
+# Chaque article a été vérifié sur Légifrance pendant la phase P1 (voir docs/referentiel-articles.md
+# pour le détail de la méthode et docs/adr/ADR-012 à ADR-015 pour les quatre points qui ne faisaient
+# pas consensus entre les sources). `valid_from` est la date d'entrée en vigueur du texte tel que
+# vérifié ; `recorded_at` est la date à laquelle CE référentiel l'a enregistré (décision D9) — les
+# deux ne coïncident quasiment jamais, `recorded_at` datant tous de cette session de vérification.
+#
+# Portée du POC (voir .claude/TODO.md, §0 ter) : seuls les articles réellement mobilisés par les
+# 9 cas du jeu de référence sont chargés. CGI art. 750 ter (territorialité, successions
+# internationales) et art. 790 G (dons familiaux de sommes d'argent) sont hors périmètre — aucun
+# des 9 cas ne les exerce — et ne sont donc volontairement pas fichés ici.
+
+- code: CGI-669
+  corpus: CGI
+  numero: "669"
+  libelle: Barème de l'usufruit et de la nue-propriété selon l'âge de l'usufruitier
+  valid_from: 2004-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006310173
+
+- code: CGI-777
+  corpus: CGI
+  numero: "777"
+  libelle: Tarif des droits de mutation à titre gratuit (trois tableaux)
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030061736
+
+- code: CGI-779
+  corpus: CGI
+  numero: "779"
+  libelle: Abattements en ligne directe, pour personne handicapée, entre frères et sœurs, entre neveux et nièces
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026292566
+
+- code: CGI-784
+  corpus: CGI
+  numero: "784"
+  libelle: Rappel fiscal des donations antérieures de moins de quinze ans
+  valid_from: 2017-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033809289
+
+- code: CGI-788
+  corpus: CGI
+  numero: "788"
+  libelle: Abattement résiduel à défaut d'autre abattement (IV) et abattement dons aux organismes d'intérêt général (III)
+  valid_from: 2020-08-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042194220
+
+- code: CGI-796-0-bis
+  corpus: CGI
+  numero: "796-0 bis"
+  libelle: Exonération totale de droits de succession du conjoint survivant et du partenaire de PACS
+  valid_from: 2007-08-22
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/id/LEGIARTI000006308643
+
+- code: CGI-990-I
+  corpus: CGI
+  numero: "990 I"
+  libelle: Prélèvement sur l'assurance-vie — primes versées avant 70 ans
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047288653
+
+- code: CGI-757-B
+  corpus: CGI
+  numero: "757 B"
+  libelle: Droits de mutation par décès sur l'assurance-vie — primes versées après 70 ans
+  valid_from: 2023-03-11
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047288569
+
+- code: CCIV-734
+  corpus: code_civil
+  numero: "734"
+  libelle: Les quatre ordres d'héritiers
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006430952
+
+- code: CCIV-751
+  corpus: code_civil
+  numero: "751"
+  libelle: Définition de la représentation
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431069
+
+- code: CCIV-752
+  corpus: code_civil
+  numero: "752"
+  libelle: La représentation a lieu à l'infini en ligne directe descendante
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431072
+
+- code: CCIV-753
+  corpus: code_civil
+  numero: "753"
+  libelle: Division par souche puis, au sein d'une souche, par tête
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431076
+
+- code: CCIV-757
+  corpus: code_civil
+  numero: "757"
+  libelle: Droits du conjoint survivant en présence de descendants
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431086
+
+- code: CCIV-913
+  corpus: code_civil
+  numero: "913"
+  libelle: Quotité disponible et réserve héréditaire selon le nombre d'enfants
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043982288
+
+- code: CCIV-922
+  corpus: code_civil
+  numero: "922"
+  libelle: Masse de calcul de la réserve — réunion fictive des donations antérieures, sans limite de temps
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006433755
+
+- code: CCIV-1401
+  corpus: code_civil
+  numero: "1401"
+  libelle: Composition active de la communauté légale — les acquêts
+  valid_from: 1966-02-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006439306
+
+- code: CCIV-1536
+  corpus: code_civil
+  numero: "1536"
+  libelle: Régime de séparation de biens — pas de masse commune à liquider
+  valid_from: 1966-02-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006440761

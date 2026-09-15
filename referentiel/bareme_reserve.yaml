@@ -1,0 +1,16 @@
+# Réserve héréditaire selon le nombre d'enfants — C. civ. art. 913. Millésime 2026-09-15, vérifié
+# Légifrance (docs/referentiel-articles.md). La quotité disponible est le complément
+# (1 - quotite_reserve), jamais chargée séparément.
+#
+# `nb_enfants_min` : le palier s'applique à partir de ce nombre d'enfants (au sens de l'art. 913-1 :
+# une souche représentée compte pour l'enfant dont elle prend la place, jamais pour plusieurs).
+
+- code: reserve_descendants
+  article_code: CCIV-913
+  valid_from: 2007-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  paliers:
+    - {nb_enfants_min: 1, reserve_num: 1, reserve_den: 2}
+    - {nb_enfants_min: 2, reserve_num: 2, reserve_den: 3}
+    - {nb_enfants_min: 3, reserve_num: 3, reserve_den: 4}

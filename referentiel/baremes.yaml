@@ -1,0 +1,52 @@
+# Barèmes progressifs — CGI art. 777. Millésime 2026-09-15, vérifié Légifrance
+# (docs/referentiel-articles.md). Tranches triées par `rang` croissant ; `borne_sup: null` marque
+# la dernière tranche, ouverte.
+#
+# `taux` est **toujours écrit entre guillemets** : sans cela, YAML le parse comme un `float`
+# Python (vérifié : `0.05` devient `0.05` flottant, pas une valeur exacte), ce qui contredirait la
+# discipline « jamais de float » du domaine avant même que l'adaptateur ait pu le convertir en
+# `Decimal`. Le montant en guillemets est repris tel quel par `Decimal(str)`, exact par
+# construction. Les bornes en revanche restent des entiers nus : `Decimal(int)` est exact.
+
+- code: bareme_ligne_directe
+  lien_parente: enfant
+  article_code: CGI-777
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: 8072, taux: "0.05"}
+    - {rang: 2, borne_inf: 8072, borne_sup: 12109, taux: "0.10"}
+    - {rang: 3, borne_inf: 12109, borne_sup: 15932, taux: "0.15"}
+    - {rang: 4, borne_inf: 15932, borne_sup: 552324, taux: "0.20"}
+    - {rang: 5, borne_inf: 552324, borne_sup: 902838, taux: "0.30"}
+    - {rang: 6, borne_inf: 902838, borne_sup: 1805677, taux: "0.40"}
+    - {rang: 7, borne_inf: 1805677, borne_sup: null, taux: "0.45"}
+
+- code: bareme_freres_soeurs
+  lien_parente: frere_soeur
+  article_code: CGI-777
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: 24430, taux: "0.35"}
+    - {rang: 2, borne_inf: 24430, borne_sup: null, taux: "0.45"}
+
+- code: bareme_parents_jusqua_4e_degre
+  lien_parente: parent_eloigne
+  article_code: CGI-777
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: null, taux: "0.55"}
+
+- code: bareme_non_parents
+  lien_parente: autre
+  article_code: CGI-777
+  valid_from: 2014-12-30
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: null, taux: "0.60"}

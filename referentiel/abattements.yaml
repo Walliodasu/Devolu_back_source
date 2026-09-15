@@ -1,0 +1,94 @@
+# Abattements — millésime 2026-09-15. Voir docs/referentiel-articles.md pour la vérification de
+# chaque montant. `lien_parente` référence un code de liens_parente.yaml (ou un code dédié pour
+# l'assurance-vie, qui ne dépend pas du lien de parenté). `renouvelable_ans: null` signifie que
+# l'abattement ne relève pas du mécanisme de rappel fiscal des donations (art. 784) — c'est le cas
+# de l'assurance-vie, qui suit sa propre chaîne (décision D6).
+#
+# Aucun abattement "bel-enfant" (art. 788 III bis) n'est chargé : voir ADR-015 — le référentiel ne
+# reflète que le droit positif vérifié, jamais une mesure dont l'entrée en vigueur reste incertaine.
+# Un bel-enfant non adopté relève donc de l'abattement résiduel ci-dessous, comme n'importe quel
+# non-parent (voir eval/cases/12-bel-enfant.md).
+
+- code: abattement_ligne_directe
+  libelle: Abattement en ligne directe (enfant ou parent, vivant ou représenté)
+  lien_parente: enfant
+  montant: 100000
+  portee: par_beneficiaire
+  renouvelable_ans: 15
+  cumulable_avec: [abattement_handicap]
+  article_code: CGI-779
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_handicap
+  libelle: Abattement pour personne handicapée, cumulable avec l'abattement lié au lien de parenté
+  lien_parente: handicap
+  montant: 159325
+  portee: par_beneficiaire
+  renouvelable_ans: 15
+  cumulable_avec: [abattement_ligne_directe, abattement_frere_soeur, abattement_neveu_niece, abattement_residuel]
+  article_code: CGI-779
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_frere_soeur
+  libelle: Abattement entre frères et sœurs
+  lien_parente: frere_soeur
+  montant: 15932
+  portee: par_beneficiaire
+  renouvelable_ans: 15
+  cumulable_avec: [abattement_handicap]
+  article_code: CGI-779
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_neveu_niece
+  libelle: Abattement entre neveux et nièces
+  lien_parente: neveu_niece
+  montant: 7967
+  portee: par_beneficiaire
+  renouvelable_ans: 15
+  cumulable_avec: [abattement_handicap]
+  article_code: CGI-779
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_residuel
+  libelle: Abattement résiduel, à défaut d'autre abattement (couvre notamment le bel-enfant non adopté, voir ADR-015)
+  lien_parente: autre
+  montant: 1594
+  portee: par_beneficiaire
+  renouvelable_ans: 15
+  cumulable_avec: [abattement_handicap]
+  article_code: CGI-788
+  valid_from: 2020-08-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_assurance_vie_990i
+  libelle: Abattement sur les primes d'assurance-vie versées avant 70 ans
+  lien_parente: assurance_vie_990i
+  montant: 152500
+  portee: par_beneficiaire
+  renouvelable_ans: null
+  cumulable_avec: []
+  article_code: CGI-990-I
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: abattement_assurance_vie_757b
+  libelle: Abattement global sur les primes d'assurance-vie versées après 70 ans
+  lien_parente: assurance_vie_757b
+  montant: 30500
+  portee: global
+  renouvelable_ans: null
+  cumulable_avec: []
+  article_code: CGI-757-B
+  valid_from: 2023-03-11
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00

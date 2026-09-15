@@ -1,0 +1,22 @@
+# Régimes matrimoniaux couverts par le périmètre POC (voir .claude/TODO.md, §0 ter). Millésime
+# 2026-09-15. `quote_part_commune` : la part d'un bien commun qui appartient déjà au conjoint et
+# sort donc de la succession avant même le calcul des droits — en fraction exacte (décision D4),
+# jamais un pourcentage décimal.
+
+- code: communaute_reduite_acquets
+  libelle: Communauté réduite aux acquêts (régime légal depuis 1966)
+  quote_part_commune_num: 1
+  quote_part_commune_den: 2
+  article_code: CCIV-1401
+  valid_from: 1966-02-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: separation_de_biens
+  libelle: Séparation de biens — aucune masse commune à liquider
+  quote_part_commune_num: 0
+  quote_part_commune_den: 1
+  article_code: CCIV-1536
+  valid_from: 1966-02-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00

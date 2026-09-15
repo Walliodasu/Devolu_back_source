@@ -1,0 +1,22 @@
+# Règle d'arrondi des droits de mutation à titre gratuit — décision D10 (ADR-010) : une règle
+# fiscale datée, donnée du référentiel plutôt que code en dur.
+#
+# ⚠️ Point non vérifié contre un article dédié pendant la phase P1 : contrairement aux montants et
+# barèmes ci-dessus, la recherche juridique de P1 n'a pas identifié de disposition CGI isolée
+# consacrée spécifiquement à l'arrondi du calcul des droits (à la différence, par exemple, de
+# l'actualisation annuelle des tranches, qui est bien couverte par l'art. 777 lui-même). La valeur
+# ci-dessous retient la pratique administrative constante — arrondi au centime, au plus proche,
+# comme pour tout calcul fiscal en euros — plutôt qu'un article identifié : `article_code: null`
+# le signale explicitement, conformément à la NFR « aveu d'ignorance » plutôt que de citer une
+# source qui n'a pas été vérifiée. À corriger si un article précis est retrouvé en L4.
+#
+# `unite` est **entre guillemets** : sans cela, `0.01` serait parsé comme un `float` par YAML
+# (même risque que pour `taux` dans baremes.yaml).
+
+- portee: droits_succession
+  unite: "0.01"
+  mode: half_up
+  article_code: null
+  valid_from: 2000-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00

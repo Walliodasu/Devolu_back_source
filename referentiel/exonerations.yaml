@@ -1,0 +1,17 @@
+# Exonérations totales de droits de succession — CGI art. 796-0 bis. Millésime 2026-09-15.
+
+- code: exoneration_conjoint
+  libelle: Exonération totale du conjoint survivant
+  lien_parente: conjoint
+  article_code: CGI-796-0-bis
+  valid_from: 2007-08-22
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+
+- code: exoneration_partenaire_pacs
+  libelle: Exonération totale du partenaire de PACS survivant
+  lien_parente: partenaire_pacs
+  article_code: CGI-796-0-bis
+  valid_from: 2007-08-22
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00

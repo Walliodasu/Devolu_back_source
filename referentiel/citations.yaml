@@ -1,0 +1,136 @@
+# Citations — l'extrait littéral affiché par l'écran d'explication (UC-04) derrière chaque
+# référence d'article. Chaque extrait a été lu sur Légifrance pendant la phase P1 ; aucun n'est
+# une paraphrase a posteriori (voir docs/referentiel-articles.md pour la méthode de vérification).
+
+- article_code: CGI-669
+  ancre: art-669
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006310173
+  extrait: >
+    La valeur de la nue-propriété et de l'usufruit est déterminée par application d'un barème
+    fondé sur l'âge de l'usufruitier, exprimé en tranches d'âge révolu.
+
+- article_code: CGI-777
+  ancre: art-777
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000030061736
+  extrait: >
+    Les droits de mutation à titre gratuit sont fixés aux tarifs indiqués dans les tableaux
+    ci-après, pour la part nette revenant à chaque ayant droit.
+
+- article_code: CGI-779
+  ancre: art-779
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000026292566
+  extrait: >
+    Abattement de 100 000 € sur la part de chacun des ascendants et sur la part de chacun des
+    enfants vivants ou représentés par suite de prédécès ou de renonciation.
+
+- article_code: CGI-784
+  ancre: art-784
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033809289
+  extrait: >
+    La perception est effectuée en ajoutant à la valeur des biens compris dans la donation ou la
+    déclaration de succession celle des biens qui ont fait l'objet de donations antérieures,
+    consenties par la même personne, depuis moins de quinze ans ; ces biens antérieurement
+    transmis sont considérés comme inclus dans les tranches les plus élevées de l'actif imposable.
+
+- article_code: CGI-788
+  ancre: art-788
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000042194220
+  extrait: >
+    IV. — À défaut d'autre abattement applicable, à l'exception de celui mentionné au III, un
+    abattement de 1 594 € est opéré sur chaque part successorale.
+
+- article_code: CGI-796-0-bis
+  ancre: art-796-0-bis
+  url: https://www.legifrance.gouv.fr/codes/id/LEGIARTI000006308643
+  extrait: >
+    Sont exonérés de droits de mutation par décès le conjoint survivant et le partenaire lié au
+    défunt par un pacte civil de solidarité.
+
+- article_code: CGI-990-I
+  ancre: art-990-i
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047288653
+  extrait: >
+    Lorsqu'elles n'entrent pas dans le champ d'application de l'article 757 B, les sommes, rentes
+    ou valeurs quelconques dues par un assureur sont soumises à un prélèvement de 20 % pour la
+    fraction de la part taxable de chaque bénéficiaire inférieure ou égale à 700 000 € et de
+    31,25 % pour la fraction excédant cette limite, après application d'un abattement fixe de
+    152 500 € sur la part de chaque bénéficiaire.
+
+- article_code: CGI-757-B
+  ancre: art-757-b
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047288569
+  extrait: >
+    Les sommes dues à raison du ou des contrats conclus sur la tête d'un même assuré sont
+    assujetties aux droits de mutation par décès à concurrence de la fraction des primes versées
+    après l'âge de soixante-dix ans du titulaire, après application d'un abattement global de
+    30 500 €.
+
+- article_code: CCIV-734
+  ancre: art-734
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006430952
+  extrait: >
+    À défaut de conjoint successible, les parents sont appelés à succéder ainsi qu'il suit :
+    1° les descendants ; 2° les père et mère, conjointement avec les frères et sœurs ou leurs
+    descendants ; 3° les ascendants autres que les père et mère ; 4° les collatéraux autres que
+    les frères et sœurs et leurs descendants. Chacune de ces quatre catégories constitue un ordre
+    d'héritiers qui exclut les suivants.
+
+- article_code: CCIV-751
+  ancre: art-751
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431069
+  extrait: >
+    La représentation est une fiction juridique qui a pour effet d'appeler à la succession les
+    représentants aux droits du représenté.
+
+- article_code: CCIV-752
+  ancre: art-752
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431072
+  extrait: >
+    La représentation a lieu à l'infini dans la ligne directe descendante.
+
+- article_code: CCIV-753
+  ancre: art-753
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431076
+  extrait: >
+    Dans tous les cas où la représentation est admise, le partage s'opère par souche ; s'il y a
+    lieu, par subdivision de souche. Dans une souche ou subdivision de souche, la division se
+    fait par tête.
+
+- article_code: CCIV-757
+  ancre: art-757
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006431086
+  extrait: >
+    Si les enfants ou descendants du défunt sont tous issus des deux époux, le conjoint survivant
+    recueille, à son choix, l'usufruit de la totalité des biens existants ou la propriété du quart
+    des biens lorsqu'il existe un ou plusieurs enfants qui ne sont pas issus des deux époux, le
+    conjoint survivant recueille la propriété du quart des biens.
+
+- article_code: CCIV-913
+  ancre: art-913
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000043982288
+  extrait: >
+    Les libéralités ne peuvent excéder la moitié des biens du disposant s'il ne laisse à son décès
+    qu'un enfant, le tiers s'il laisse deux enfants, le quart s'il laisse trois enfants ou plus.
+
+- article_code: CCIV-922
+  ancre: art-922
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006433755
+  extrait: >
+    Pour la fixation de la réserve et de la quotité disponible, il est formé une masse de tous les
+    biens existant au décès du donateur ou testateur, à laquelle sont réunis fictivement ceux dont
+    il a été disposé par donation entre vifs, d'après leur état à l'époque de la donation et leur
+    valeur à l'ouverture de la succession.
+
+- article_code: CCIV-1401
+  ancre: art-1401
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006439306
+  extrait: >
+    La communauté se compose activement des acquêts faits par les deux époux ensemble ou
+    séparément durant le mariage.
+
+- article_code: CCIV-1536
+  ancre: art-1536
+  url: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006440761
+  extrait: >
+    Lorsque les époux ont stipulé qu'ils seront séparés de biens, chacun d'eux conserve
+    l'administration, la jouissance et la libre disposition de ses biens personnels.

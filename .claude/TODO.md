@@ -92,7 +92,7 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 | **P0** ✅ | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j — **fait** |
 | **P1** ✅ | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. — **fait** |
 | **P2** ✅ | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. — **fait** |
-| **P3** | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j |
+| **P3** ✅ | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j — **fait** |
 | **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. |
 | **P5** | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. |
 | **P6** | LangGraph minimal (élicitation, adverse, citateur) sur Gemini gratuit + comparatif des baselines | L7 réduit + L8 (comparatif) | 1,5 sem. |
@@ -468,60 +468,66 @@ Chacun des quatre points est accompagné d'un test de régression nommé explici
 
 ---
 
-## L3 — Référentiel : ontologie, YAML, Neo4j, snapshot · ~1 semaine
+## L3 — Référentiel : ontologie, YAML, snapshot · ~1 semaine — ✅ FAIT (phase P3, 2026-09-15, mémoire uniquement)
 
 **Objectif** : le référentiel du CDC §2.4, interrogeable par date, avec ses citations.
 Critère du CDC semaine 2 : *une requête retourne le barème de l'usufruit pour un usufruitier de 67 ans,
-avec sa citation*.
+avec sa citation* — **validé mot pour mot** (voir tests, plus bas).
 
-- [ ] `domain/referentiel/*.py` — modèles Pydantic **calqués sur le CDC §2.4** : `ArticleLoi`, `Regle`,
-      `Abattement`, `Bareme`, `TrancheBareme`, `LienParente`, `Condition`, `RegimeMatrimonial`,
-      `BaremeUsufruit`, `Exoneration`, `Citation`, `RegleArrondi` (**D10**). Tous porteurs de `Bitemporel`.
-- [ ] `referentiel/*.yaml` (**D3**) — saisie assistée par LLM **puis relue ligne à ligne** contre Légifrance.
-      Chaque nœud porte son `url_legifrance` et un extrait littéral. Le fichier est le livrable relisible
-      par un tiers (mitigation R1 du CDC).
-- [ ] `ports/referentiel.py` — `class ReferentielReader(Protocol)` :
-  ```python
-  def abattement(self, lien: LienCode, as_of: date) -> Abattement | None
-  def bareme(self, lien: LienCode, as_of: date) -> Bareme
-  def quotite_usufruit(self, age_usufruitier: int, as_of: date) -> Fraction
-  def reserve(self, nb_enfants: int, as_of: date) -> Fraction
-  def regime(self, code: RegimeCode, as_of: date) -> RegimeMatrimonial
-  def conditions(self, abattement_code: str, as_of: date) -> list[Condition]
-  def regle_arrondi(self, portee: str, as_of: date) -> RegleArrondi
-  def citations(self, article_codes: Sequence[str]) -> list[Citation]
-  def millesime(self) -> str
-  ```
-  **Toute méthode retourne, avec sa valeur, la référence d'article qui la fonde** — sinon la NFR
-  d'explicabilité se joue en aval, et elle se perd.
-- [ ] `adapters/memory/snapshot.py` (**D2**) — `ReferentielSnapshot`, chargé depuis le YAML, immuable,
-      implémentation **de référence** du port. C'est lui qui sert L4→L6 : **le domaine se teste sans Neo4j**.
-- [ ] `adapters/neo4j/driver.py` + `referentiel_repository.py` — seconde implémentation du **même** port,
-      **seul endroit du dépôt autorisé à contenir du Cypher**.
-- [ ] `adapters/neo4j/queries/*.cypher` — requêtes versionnées en fichiers, paramétrées (jamais de f-string).
-- [ ] `scripts/load_referentiel.py` — YAML → Neo4j, contraintes et index, **idempotent** (`MERGE` sur `code`).
-      Le **seul** module du dépôt qui écrit dans Neo4j.
-- [ ] `adapters/neo4j/queries/sous_graphe_preuve.cypher` — depuis un ensemble de `Regle`, remonter
-      `FONDEE_SUR` → `ArticleLoi` → `ATTESTEE_PAR` → `Citation`, au format Cytoscape. **C'est l'usage qui
-      justifie Neo4j** (UC-04), avec la requête inverse ci-dessous.
-- [ ] `adapters/neo4j/queries/impact_article.cypher` — « quelles règles et quels abattements changent si
-      cet article est modifié » : la requête inverse citée au CDC §5 comme réponse au risque R4.
+> **Écart assumé (décision Q4)** : Neo4j est repoussé en P5 — ce lot ne couvre que le référentiel
+> YAML et le snapshot mémoire, comme prévu au §0 ter. `adapters/neo4j/`, `referentiel_repository.py`,
+> les fichiers `.cypher` et la vraie implémentation de `scripts/load_referentiel.py` restent à écrire
+> en P5, avec `tests/contract/test_ports_equivalents.py` qui en dépend.
 
-**Tests**
-- `tests/contract/test_ports_equivalents.py` — ⭐ **une suite unique rejouée contre les deux
-  implémentations** (snapshot mémoire et Neo4j via testcontainers) : elles doivent répondre à l'identique.
-  C'est ce qui autorise à ne jamais lancer Neo4j pendant le développement du domaine.
-- `tests/unit/test_bareme_usufruit.py` — **les 9 bornes de l'art. 669** : 20/21, 30/31 … 90/91 ans.
-- `tests/unit/test_bitemporel.py` — deux `as_of` de part et d'autre du 1ᵉʳ janvier 2026 donnent deux
-  abattements différents pour le bel-enfant (si le point (d) de L1 le confirme).
-- `tests/security/test_pas_de_cypher_hors_adapter.py` — **échoue** si `MATCH|MERGE|CREATE` apparaît hors de
-  `adapters/neo4j/` et `scripts/`.
-- `tests/security/test_referentiel_lecture_seule.py` — ⭐ **échoue** si une clause d'écriture Cypher
-  (`CREATE|MERGE|SET|DELETE|REMOVE`) est atteignable depuis l'API. C'est **le** test qui prouve la promesse
-  « rien n'est persisté » (NFR Confidentialité, CDC §1.8).
+- [x] `domain/referentiel/models.py` — `ArticleLoi`, `Abattement`, `Bareme`, `TrancheBareme`,
+      `LienParente`, `Condition`, `RegimeMatrimonial`, `BaremeUsufruit`, `PalierUsufruit`,
+      `BaremeReserve`, `PalierReserve`, `Exoneration`, `Citation`, `RegleArrondi` (**D10**). Tous
+      porteurs de `Bitemporel`, tous des `@dataclass(frozen=True)` — pas de Pydantic dans `domain/`
+      (cohérent avec le choix déjà fait en P2). **Extensions non prévues au plan initial**, nécessaires
+      après la vérification P1 : `Abattement.portee` (`par_beneficiaire`/`global` — distingue l'art.
+      990 I de l'art. 757 B, une différence structurelle et non un détail) ; `BaremeReserve` séparé
+      (la réserve dépend du nombre d'enfants, ce n'était pas dans le port d'origine tel quel).
+- [x] `referentiel/*.yaml` (**D3**) — 10 fichiers (`articles`, `abattements`, `baremes`,
+      `bareme_usufruit`, `bareme_reserve`, `liens_parente`, `regimes_matrimoniaux`, `exonerations`,
+      `arrondis`, `citations`), scopés aux 9 cas du POC (§0 ter) — **écart assumé** : CGI art. 750 ter
+      et 790 G non chargés, hors périmètre. Chaque valeur vient de la vérification P1
+      (`docs/referentiel-articles.md`), jamais reprise du CDC sans vérification. **Aucune Condition
+      chargée** : voir ADR-015, le référentiel ne reflète que le droit positif vérifié. **Piège
+      trouvé et évité en écrivant les fichiers** : un `taux`/`unite` en YAML sans guillemets (`0.05`)
+      est parsé comme `float` par PyYAML — vérifié empiriquement avant d'adopter la convention
+      « guillemets obligatoires pour tout ce qui n'est pas un entier nu ».
+- [x] `ports/referentiel.py` — `ReferentielReader(Protocol)`, 10 méthodes (les 9 du plan +
+      `bareme_usufruit` séparé de `quotite_usufruit`, pour exposer aussi l'article et la citation du
+      barème complet, pas seulement la quotité calculée). Chaque type retourné porte son
+      `article_code`.
+- [x] `adapters/memory/snapshot.py` (**D2**) — `ReferentielSnapshot`, chargé depuis le YAML, immuable.
+      La sélection bitemporelle (quelle version d'une règle est visible à une date) est factorisée
+      dans `domain/referentiel/bitemporel_select.py` plutôt que dupliquée dans chaque méthode —
+      **refactor non prévu au plan**, décidé en cours de route en constatant la répétition, qui a
+      aussi rendu le mécanisme testable sans aucun YAML (voir tests).
+- [ ] `adapters/neo4j/*`, `scripts/load_referentiel.py` (implémentation réelle) — **reportés en P5**
+      (décision Q4).
 
-**Sortie** : `poe load-referentiel` reconstruit le graphe de zéro ; le barème de l'usufruit pour 67 ans
-revient avec sa citation ; les deux implémentations du port sont interchangeables.
+**Tests (34 nouveaux, tous verts)**
+- `tests/unit/test_bareme_usufruit.py` — les 9 bornes de l'art. 669 (20/21 … 90/91 ans), chacune à la
+  veille et au jour même de la bascule (ADR-014), plus la vérification `usufruit + nue-propriété = 1`.
+- `tests/unit/test_bitemporel_select.py` — **remplace `test_bitemporel.py` du plan initial** : l'exemple
+  prévu (deux `as_of` donnant deux abattements différents pour le bel-enfant) reposait sur l'existence
+  de l'art. 788 III bis, qu'ADR-015 a infirmée. Le mécanisme de sélection bitemporelle est testé avec
+  une réforme fictive construite à la main (indépendante de tout YAML), plutôt que de laisser le test
+  sans objet ou d'attendre une vraie réforme pour l'exercer.
+- `tests/unit/test_referentiel_snapshot.py` — 21 tests couvrant le reste de la surface du port
+  (abattements cumulables, portée par bénéficiaire vs globale, réserve par nombre d'enfants, régimes,
+  exonérations, citations, erreurs sur code/date inconnus).
+- `tests/security/test_pas_de_cypher_hors_adapter.py`, `test_referentiel_lecture_seule.py` — écrits et
+  verts dès maintenant bien qu'aucun Cypher n'existe encore dans le dépôt : le garde-fou est posé
+  **avant** que P5 ait la moindre occasion de l'enfreindre, plutôt qu'après coup.
+
+**Sortie** : `ReferentielSnapshot().quotite_usufruit(67, date(2026,9,15))` retourne `2/5`, avec sa
+citation (`CGI-669`, extrait, URL Légifrance) accessible via `citations()` — le critère du CDC,
+vérifié mot pour mot. `poe check` vert (159 tests), couverture `domain/` toujours 100 %,
+`adapters/memory/` 97 % (le reste : chemins défensifs sur un référentiel volontairement corrompu,
+non testés — valeur limitée pour un POC).
 
 ---
 

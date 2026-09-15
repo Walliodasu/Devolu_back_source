@@ -1,0 +1,24 @@
+# Barème de l'usufruit — CGI art. 669. Millésime 2026-09-15, vérifié Légifrance (docs/referentiel-articles.md).
+#
+# Les quotités sont des fractions exactes (décision D4) : `usufruit_num`/`usufruit_den`, jamais un
+# taux décimal — la nue-propriété est déduite comme le complément (1 - usufruit), jamais chargée
+# séparément (elle pourrait sinon diverger d'une donnée mal recopiée).
+#
+# `age_max_exclu` : le palier s'applique tant que l'âge révolu (ADR-014) est strictement inférieur
+# à cette borne. `null` marque le dernier palier, ouvert (91 ans révolus et plus).
+
+- code: bareme_usufruit_standard
+  article_code: CGI-669
+  valid_from: 2004-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  paliers:
+    - {age_max_exclu: 21, usufruit_num: 9, usufruit_den: 10}
+    - {age_max_exclu: 31, usufruit_num: 8, usufruit_den: 10}
+    - {age_max_exclu: 41, usufruit_num: 7, usufruit_den: 10}
+    - {age_max_exclu: 51, usufruit_num: 6, usufruit_den: 10}
+    - {age_max_exclu: 61, usufruit_num: 5, usufruit_den: 10}
+    - {age_max_exclu: 71, usufruit_num: 4, usufruit_den: 10}
+    - {age_max_exclu: 81, usufruit_num: 3, usufruit_den: 10}
+    - {age_max_exclu: 91, usufruit_num: 2, usufruit_den: 10}
+    - {age_max_exclu: null, usufruit_num: 1, usufruit_den: 10}
