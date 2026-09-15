@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 
 from devolu.api.deps import get_referentiel
 from devolu.api.errors import probleme
+from devolu.domain.errors import ReferentielIncomplet
 from devolu.domain.referentiel.models import Abattement, Bareme, Citation
 from devolu.ports.referentiel import ReferentielReader
 
@@ -108,15 +109,27 @@ def lire_bareme(
 ) -> dict[str, object] | JSONResponse:
     """`code` est un lien de parenté (ex. `"enfant"`), pas un code de barème interne — cohérent
     avec `ReferentielReader.bareme(lien_parente, as_of)`, la seule méthode du port qui les
-    retourne."""
+    retourne.
+
+    `as_of` en dehors de la plage couverte par le référentiel (`ReferentielIncomplet`) est un 404
+    ici, jamais un 500 : sur une route publique en lecture, une date hors plage est une entrée
+    client tout à fait prévisible, pas une panne interne — trouvé par la vérification indépendante
+    de la phase P5."""
     if code not in _LIENS_PARENTE_CONNUS:
         return probleme(
             status_code=404,
             title="Lien de parenté inconnu",
             detail=f"{code!r} n'est pas un lien de parenté interrogeable par cette route.",
         )
+    try:
+        bareme = ref.bareme(code, as_of)
+    except ReferentielIncomplet:
+        return probleme(
+            status_code=404,
+            title="Aucun barème à cette date",
+            detail=f"Aucun barème pour {code!r} visible au {as_of.isoformat()}.",
+        )
     response.headers["Cache-Control"] = _CACHE_CONTROL
-    bareme = ref.bareme(code, as_of)
     return {"as_of": as_of.isoformat(), "bareme": _bareme_public(bareme)}
 
 

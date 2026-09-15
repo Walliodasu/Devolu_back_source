@@ -1238,7 +1238,7 @@
     },
     "/v1/referentiel/baremes/{code}": {
       "get": {
-        "description": "`code` est un lien de parenté (ex. `\"enfant\"`), pas un code de barème interne — cohérent\navec `ReferentielReader.bareme(lien_parente, as_of)`, la seule méthode du port qui les\nretourne.",
+        "description": "`code` est un lien de parenté (ex. `\"enfant\"`), pas un code de barème interne — cohérent\navec `ReferentielReader.bareme(lien_parente, as_of)`, la seule méthode du port qui les\nretourne.\n\n`as_of` en dehors de la plage couverte par le référentiel (`ReferentielIncomplet`) est un 404\nici, jamais un 500 : sur une route publique en lecture, une date hors plage est une entrée\nclient tout à fait prévisible, pas une panne interne — trouvé par la vérification indépendante\nde la phase P5.",
         "operationId": "lire_bareme_v1_referentiel_baremes__code__get",
         "parameters": [
           {

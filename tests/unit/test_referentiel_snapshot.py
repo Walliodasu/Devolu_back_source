@@ -14,6 +14,7 @@ from fractions import Fraction
 import pytest
 
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
+from devolu.domain.errors import ReferentielIncomplet
 
 AS_OF = date(2026, 9, 15)
 
@@ -79,8 +80,8 @@ def test_bareme_non_parents_taux_unique_60_pourcent(referentiel: ReferentielSnap
     assert b.tranches[0].borne_inf == Decimal("0")
 
 
-def test_bareme_inconnu_leve_key_error(referentiel: ReferentielSnapshot) -> None:
-    with pytest.raises(KeyError):
+def test_bareme_inconnu_leve_referentiel_incomplet(referentiel: ReferentielSnapshot) -> None:
+    with pytest.raises(ReferentielIncomplet):
         referentiel.bareme("lien-qui-nexiste-pas", AS_OF)
 
 
@@ -115,28 +116,35 @@ def test_regime_communaute_et_separation(referentiel: ReferentielSnapshot) -> No
     assert separation.quote_part_commune == Fraction(0)
 
 
-def test_regime_inconnu_leve_key_error(referentiel: ReferentielSnapshot) -> None:
-    with pytest.raises(KeyError):
+def test_regime_inconnu_leve_referentiel_incomplet(referentiel: ReferentielSnapshot) -> None:
+    with pytest.raises(ReferentielIncomplet):
         referentiel.regime("regime-qui-nexiste-pas", AS_OF)
 
 
 # Une date antérieure à `valid_from` de toutes les entrées du référentiel : les trois méthodes
-# suivantes doivent lever `KeyError` plutôt que de retourner une valeur par défaut silencieuse.
+# suivantes doivent lever `ReferentielIncomplet` plutôt que de retourner une valeur par défaut
+# silencieuse — un `KeyError` nu jusqu'à la phase P5 (voir `.claude/TODO.md`, L6/6b : trouvé par
+# la vérification indépendante d'une route publique qui laissait fuiter un 500 au lieu d'un 404
+# propre sur une date hors plage, une entrée client prévisible).
 _AVANT_TOUT_LE_REFERENTIEL = date(1900, 1, 1)
 
 
-def test_bareme_usufruit_non_visible_leve_key_error(referentiel: ReferentielSnapshot) -> None:
-    with pytest.raises(KeyError):
+def test_bareme_usufruit_non_visible_leve_referentiel_incomplet(
+    referentiel: ReferentielSnapshot,
+) -> None:
+    with pytest.raises(ReferentielIncomplet):
         referentiel.bareme_usufruit(_AVANT_TOUT_LE_REFERENTIEL)
 
 
-def test_reserve_non_visible_leve_key_error(referentiel: ReferentielSnapshot) -> None:
-    with pytest.raises(KeyError):
+def test_reserve_non_visible_leve_referentiel_incomplet(referentiel: ReferentielSnapshot) -> None:
+    with pytest.raises(ReferentielIncomplet):
         referentiel.reserve(1, _AVANT_TOUT_LE_REFERENTIEL)
 
 
-def test_regle_arrondi_non_visible_leve_key_error(referentiel: ReferentielSnapshot) -> None:
-    with pytest.raises(KeyError):
+def test_regle_arrondi_non_visible_leve_referentiel_incomplet(
+    referentiel: ReferentielSnapshot,
+) -> None:
+    with pytest.raises(ReferentielIncomplet):
         referentiel.regle_arrondi("droits_succession", _AVANT_TOUT_LE_REFERENTIEL)
 
 

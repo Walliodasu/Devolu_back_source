@@ -25,6 +25,7 @@ from typing import Any
 
 import yaml
 
+from devolu.domain.errors import ReferentielIncomplet
 from devolu.domain.referentiel.bitemporel_select import visible
 from devolu.domain.referentiel.models import (
     Abattement,
@@ -286,13 +287,13 @@ class ReferentielSnapshot:
     def bareme(self, lien_parente: str, as_of: date) -> Bareme:
         resultat = visible(self._baremes.get(lien_parente, []), as_of)
         if resultat is None:
-            raise KeyError(f"aucun barème pour {lien_parente!r} visible au {as_of}")
+            raise ReferentielIncomplet(f"aucun barème pour {lien_parente!r} visible au {as_of}")
         return resultat
 
     def bareme_usufruit(self, as_of: date) -> BaremeUsufruit:
         resultat = visible(self._baremes_usufruit, as_of)
         if resultat is None:
-            raise KeyError(f"aucun barème d'usufruit visible au {as_of}")
+            raise ReferentielIncomplet(f"aucun barème d'usufruit visible au {as_of}")
         return resultat
 
     def quotite_usufruit(self, age_usufruitier: int, as_of: date) -> Fraction:
@@ -305,7 +306,7 @@ class ReferentielSnapshot:
     def bareme_reserve(self, as_of: date) -> BaremeReserve:
         resultat = visible(self._baremes_reserve, as_of)
         if resultat is None:
-            raise KeyError(f"aucun barème de réserve visible au {as_of}")
+            raise ReferentielIncomplet(f"aucun barème de réserve visible au {as_of}")
         return resultat
 
     def reserve(self, nb_enfants: int, as_of: date) -> Fraction:
@@ -324,7 +325,9 @@ class ReferentielSnapshot:
     def regime(self, code: str, as_of: date) -> RegimeMatrimonial:
         resultat = visible(self._regimes.get(code, []), as_of)
         if resultat is None:
-            raise KeyError(f"régime matrimonial {code!r} introuvable ou non visible au {as_of}")
+            raise ReferentielIncomplet(
+                f"régime matrimonial {code!r} introuvable ou non visible au {as_of}"
+            )
         return resultat
 
     def exoneration(self, lien_parente: str, as_of: date) -> Exoneration | None:
@@ -336,7 +339,9 @@ class ReferentielSnapshot:
     def regle_arrondi(self, portee: str, as_of: date) -> RegleArrondi:
         resultat = visible(self._arrondis.get(portee, []), as_of)
         if resultat is None:
-            raise KeyError(f"règle d'arrondi {portee!r} introuvable ou non visible au {as_of}")
+            raise ReferentielIncomplet(
+                f"règle d'arrondi {portee!r} introuvable ou non visible au {as_of}"
+            )
         return resultat
 
     def citations(self, article_codes: Sequence[str]) -> list[Citation]:
