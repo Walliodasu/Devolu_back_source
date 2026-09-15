@@ -101,11 +101,17 @@ def _heritiers_descendants(
 ) -> list[HeritierDevolution]:
     """Répartit `part_descendants` (la fraction de la succession qui revient aux descendants,
     `Fraction(1)` en l'absence de conjoint, ou `3/4` s'il y a un conjoint en quart_pp) également
-    entre les souches, puis entre les représentants de chaque souche."""
+    entre les souches, puis, au sein de chaque souche, selon la `part_relative` — exacte, calculée
+    par subdivision récursive (C. civ. art. 753) — de chaque représentant.
+
+    **Jamais** un partage à parts égales entre tous les représentants finaux d'une souche : une
+    souche à bifurcation interne (un prédécédé dont un enfant est vivant et un autre lui-même
+    prédécédé avec descendance) donne des parts différentes selon la profondeur de chaque branche
+    — voir `Representant.part_relative` et `case.traversals.representants`.
+    """
     heritiers: list[HeritierDevolution] = []
     part_par_souche = part_descendants / len(souches_peuplees)
     for souche, reps in souches_peuplees:
-        part_par_tete = part_par_souche / len(reps)
         for representant in reps:
             par_representation = representant.degre > 1
             heritiers.append(
@@ -113,7 +119,7 @@ def _heritiers_descendants(
                     ref=representant.ref,
                     lien_parente="enfant",
                     degre=representant.degre,
-                    quote_part=part_par_tete,
+                    quote_part=part_par_souche * representant.part_relative,
                     fondement_article=(
                         _ARTICLE_REPRESENTATION if par_representation else _ARTICLE_ORDRES
                     ),

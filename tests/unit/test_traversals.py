@@ -7,6 +7,8 @@ vérifiée par `hypothesis` sur des arbres familiaux générés aléatoirement.
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -93,7 +95,9 @@ def test_cas_04_representation_a_deux_niveaux() -> None:
     )
 
     reps_alice = representants(g, "alice")
-    assert reps_alice == [Representant(ref="alice", souche="alice", degre=1)]
+    assert reps_alice == [
+        Representant(ref="alice", souche="alice", degre=1, part_relative=Fraction(1))
+    ]
 
 
 def test_ordre_appele_descendants() -> None:
@@ -207,9 +211,11 @@ def test_invariant_representants(g: FamilyGraph, indice_souche: int) -> None:
     try:
         reps = representants(g, souche, max_degre=len(_REFS))
     except ConfigurationNonGeree:
-        # Ne peut pas se produire avec max_degre = len(_REFS) sur une forêt de len(_REFS)
-        # personnes (le chemin le plus long possible a au plus len(_REFS) nœuds), mais on ne
-        # présuppose pas l'implémentation : si ça arrivait, ce n'est pas ce que ce test vérifie.
+        # Peut se produire pour deux raisons : la profondeur maximale dépassée (ne devrait pas
+        # arriver avec max_degre = len(_REFS) sur une forêt de len(_REFS) personnes), ou une
+        # branche interne totalement éteinte sans descendance alors que la souche a des
+        # représentants ailleurs (droit d'accroissement intra-souche, hors périmètre — voir
+        # `case.traversals.representants`). Dans les deux cas, ce n'est pas ce que ce test vérifie.
         return
 
     # Caractérisation indépendante de l'ensemble attendu : un descendant `d` (origine incluse)
@@ -233,6 +239,81 @@ def test_invariant_representants(g: FamilyGraph, indice_souche: int) -> None:
     for r in reps:
         chemin = chemins[r.ref]
         assert all(not g.vivant(n) for n in chemin[:-1])
+
+    # Les `part_relative` de tous les représentants d'une même souche somment exactement à 1 —
+    # invariant central de la correction trouvée par la vérification indépendante de la phase P4
+    # (ROUGE : un partage à plat entre toutes les feuilles, au lieu d'une subdivision récursive
+    # par branche, art. 753 C. civ.).
+    if reps:
+        assert sum((r.part_relative for r in reps), start=Fraction(0)) == Fraction(1)
+
+
+def test_bifurcation_interne_repartit_par_subdivision_recursive_pas_a_plat() -> None:
+    """Régression exacte du défaut trouvé par la vérification indépendante de la phase P4 :
+    Bruno (prédécédé) a deux enfants, Béatrice (vivante) et Charles (prédécédé) ; Charles a
+    trois enfants vivants X, Y, Z. Un partage à plat entre les 4 feuilles donnerait 1/4 à chacun ;
+    la subdivision récursive (art. 753 : « par subdivision de souche ») donne à Béatrice la
+    moitié de la souche (elle représente seule sa branche) et à X, Y, Z un sixième chacun (ils se
+    partagent l'autre moitié, celle de la branche de Charles)."""
+    g = FamilyGraph(
+        personnes={
+            "bruno": Personne(ref="bruno", vivant=False),
+            "beatrice": Personne(ref="beatrice", vivant=True),
+            "charles": Personne(ref="charles", vivant=False),
+            "x": Personne(ref="x", vivant=True),
+            "y": Personne(ref="y", vivant=True),
+            "z": Personne(ref="z", vivant=True),
+        },
+        liens_enfant=(
+            LienEnfant(enfant="beatrice", parent="bruno"),
+            LienEnfant(enfant="charles", parent="bruno"),
+            LienEnfant(enfant="x", parent="charles"),
+            LienEnfant(enfant="y", parent="charles"),
+            LienEnfant(enfant="z", parent="charles"),
+        ),
+    )
+
+    reps = representants(g, "bruno")
+    parts = {r.ref: r.part_relative for r in reps}
+
+    assert parts == {
+        "beatrice": Fraction(1, 2),
+        "x": Fraction(1, 6),
+        "y": Fraction(1, 6),
+        "z": Fraction(1, 6),
+    }
+    assert sum(parts.values(), start=Fraction(0)) == Fraction(1)
+
+
+def test_branche_interne_eteinte_sans_descendance_leve_configuration_non_geree() -> None:
+    """Une branche interne (pas la souche elle-même) totalement éteinte, alors que la souche a
+    des représentants ailleurs : le droit d'accroissement entre co-représentants d'une même
+    souche est hors périmètre — signalé plutôt qu'une part silencieusement perdue."""
+    g = FamilyGraph(
+        personnes={
+            "bruno": Personne(ref="bruno", vivant=False),
+            "beatrice": Personne(ref="beatrice", vivant=True),
+            "charles": Personne(ref="charles", vivant=False),  # aucun enfant
+        },
+        liens_enfant=(
+            LienEnfant(enfant="beatrice", parent="bruno"),
+            LienEnfant(enfant="charles", parent="bruno"),
+        ),
+    )
+
+    with pytest.raises(ConfigurationNonGeree):
+        representants(g, "bruno")
+
+
+def test_souche_entiere_eteinte_sans_descendance_retourne_liste_vide() -> None:
+    """À la différence d'une branche interne, la souche elle-même (degré 1) totalement éteinte
+    sans descendance est un cas légitime (droit d'accroissement entre souches, déjà géré par
+    l'exclusion des souches vides — voir `resolvers.r1_devolution._souches_peuplees`) : liste
+    vide, jamais une exception."""
+    g = FamilyGraph(
+        personnes={"bruno": Personne(ref="bruno", vivant=False)},
+    )
+    assert representants(g, "bruno") == []
 
 
 @given(g=_arbre_genealogique())

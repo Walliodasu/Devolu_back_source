@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Literal
 
 from devolu.domain.case.models import FamilyGraph
@@ -40,6 +41,13 @@ class Representant:
     ref: Ref
     souche: Ref  # l'auteur de la souche représentée (voir `Souche.auteur`)
     degre: int  # degré de parenté avec le défunt : 1 = enfant, 2 = petit-enfant, etc.
+    # Part de la souche qui revient à ce représentant, par subdivision récursive (C. civ. art. 753 :
+    # « s'il y a lieu, par subdivision de souche ») — les `part_relative` de tous les représentants
+    # d'une même souche somment exactement à 1. **Jamais** un simple `1 / nombre_de_representants` :
+    # une souche à bifurcation interne (un prédécédé dont certains enfants sont eux-mêmes
+    # prédécédés et d'autres vivants) donnerait un résultat faux avec un partage à plat entre
+    # toutes les feuilles — trouvé par la vérification indépendante de la phase P4 (ROUGE).
+    part_relative: Fraction
 
 
 def _verifier_existe(g: FamilyGraph, ref: Ref) -> None:
@@ -64,19 +72,28 @@ def souches(g: FamilyGraph, defunt: Ref) -> list[Souche]:
 
 
 def representants(g: FamilyGraph, souche_auteur: Ref, max_degre: int = 6) -> list[Representant]:
-    """Les personnes qui recueillent effectivement la part de la souche `souche_auteur`.
+    """Les personnes qui recueillent effectivement la part de la souche `souche_auteur`, chacune
+    avec sa `part_relative` exacte (fraction de la part de la souche, décision D4).
 
-    Règle exacte (C. civ. art. 751, 753) : si l'auteur de la souche est vivant, il recueille seul.
-    S'il est prédécédé, on descend dans ses propres descendants ; **on ne représente que si tous
-    les échelons intermédiaires sont éteints** — c'est l'équivalent Python du
-    `ALL(n IN nodes(chemin) WHERE n.vivant = false)` du CDC §2.4 : dès qu'un vivant est trouvé sur
-    une branche, on s'arrête là (il hérite directement) et on ne descend pas plus bas sur cette
-    branche, même si l'un de ses propres enfants pourrait sembler plus proche du défunt en degré.
+    Règle exacte (C. civ. art. 751, 753) : si l'auteur de la souche est vivant, il recueille seul,
+    la totalité de la part de la souche. S'il est prédécédé, on descend dans ses propres
+    descendants ; **on ne représente que si tous les échelons intermédiaires sont éteints** —
+    l'équivalent Python du `ALL(n IN nodes(chemin) WHERE n.vivant = false)` du CDC §2.4 : dès qu'un
+    vivant est trouvé sur une branche, on s'arrête là (il hérite directement, sans subdivision
+    supplémentaire sous lui) et on ne descend pas plus bas sur cette branche.
+
+    La subdivision est **récursive**, pas un simple partage à plat entre toutes les personnes
+    finalement vivantes : à chaque échelon prédécédé qui a plusieurs enfants, la part reçue à cet
+    échelon se divise également entre eux (art. 753, « par subdivision de souche »), et seule la
+    part qui atteint effectivement un vivant lui est attribuée. Une souche à bifurcation interne —
+    un prédécédé dont un enfant est vivant et un autre lui-même prédécédé avec descendance — donne
+    donc des parts différentes selon la profondeur de chaque branche, jamais une part égale entre
+    tous les représentants finaux.
     """
     _verifier_existe(g, souche_auteur)
     resultats: list[Representant] = []
 
-    def _descendre(ref: Ref, degre: int) -> None:
+    def _descendre(ref: Ref, degre: int, part: Fraction) -> None:
         if degre > max_degre:
             raise ConfigurationNonGeree(
                 f"représentation au-delà de {max_degre} degrés depuis la souche "
@@ -84,12 +101,35 @@ def representants(g: FamilyGraph, souche_auteur: Ref, max_degre: int = 6) -> lis
                 "signalée plutôt qu'approximée (NFR aveu d'ignorance)"
             )
         if g.vivant(ref):
-            resultats.append(Representant(ref=ref, souche=souche_auteur, degre=degre))
+            resultats.append(
+                Representant(ref=ref, souche=souche_auteur, degre=degre, part_relative=part)
+            )
             return
-        for enfant in sorted(g.enfants_de.get(ref, ())):
-            _descendre(enfant, degre + 1)
+        enfants = sorted(g.enfants_de.get(ref, ()))
+        if not enfants:
+            if degre == 1:
+                # La souche entière est éteinte, sans aucune descendance : cas légitime, déjà
+                # traité par l'appelant (`_souches_peuplees` exclut une souche sans représentant,
+                # ce qui redistribue correctement sa part aux autres souches — droit d'accroissement
+                # entre souches du premier ordre). Retourner une liste vide ici, pas une erreur.
+                return
+            # En revanche, une branche **interne** (pas la souche elle-même) totalement éteinte
+            # alors que la souche a par ailleurs des représentants ailleurs : le droit
+            # d'accroissement *entre co-représentants d'une même souche* redistribuerait cette part
+            # aux branches survivantes de la souche, mais ce mécanisme n'est pas dans le périmètre
+            # du POC — signalé plutôt qu'une part silencieusement perdue, qui romprait l'invariant
+            # « somme des parts de la souche = 1 » (trouvé par la vérification indépendante P4).
+            raise ConfigurationNonGeree(
+                f"la branche {ref!r}, interne à la souche {souche_auteur!r}, est éteinte sans "
+                "aucune descendance alors que la souche a des représentants par ailleurs : le "
+                "droit d'accroissement entre co-représentants d'une même souche est hors du "
+                "périmètre du POC (voir .claude/TODO.md, §0 ter)"
+            )
+        part_par_enfant = part / len(enfants)
+        for enfant in enfants:
+            _descendre(enfant, degre + 1, part_par_enfant)
 
-    _descendre(souche_auteur, 1)
+    _descendre(souche_auteur, 1, Fraction(1))
     return resultats
 
 

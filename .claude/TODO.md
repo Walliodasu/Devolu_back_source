@@ -613,7 +613,35 @@ def resoudre_devolution(
 
 **Sortie (critère du CDC)** : **les 7 cas comparables du jeu de référence donnent des quotes-parts
 exactes** (les 2 restants, 09 et 12, ne testent pas la dévolution civile directe). `poe check` vert
-(185 tests), couverture `domain/` toujours 100 %.
+(188 tests), couverture `domain/` toujours 100 %.
+
+**Vérification indépendante** (sous-agent distinct, relecture du droit civil réel plutôt que des
+tests déjà écrits — dont l'auteur aurait pu être complaisant avec sa propre implémentation) :
+**verdict ROUGE, corrigé le jour même.** Un vrai défaut juridique, silencieux, non détecté par les
+185 tests initiaux (dont la couverture domain/ affichait déjà 100 %) : `_heritiers_descendants`
+divisait la part d'une souche **à plat** entre tous ses représentants finaux
+(`part_par_souche / len(reps)`), au lieu de la **subdivision récursive par branche** qu'exige
+l'art. 753 C. civ. (« par subdivision de souche »). Sur une souche à bifurcation interne (un
+prédécédé dont un enfant est vivant et un autre lui-même prédécédé avec descendance), ce partage à
+plat spolie le représentant du niveau le moins profond au bénéfice de ceux du niveau le plus
+profond — démontré par l'agent avec un cas concret (Béatrice aurait reçu 1/8 au lieu de 1/4). Les 7
+cas dorés et les propriétés hypothesis existantes ne pouvaient pas détecter ce défaut : aucun n'a de
+souche à bifurcation interne, et les invariants hypothesis ne vérifiaient que des sommes agrégées
+par souche, jamais la répartition interne entre branches.
+
+**Corrigé en profondeur, pas en surface** : `case/traversals.py` (P2) — `Representant` porte
+désormais un champ `part_relative: Fraction`, calculé par subdivision récursive (la part se divise
+également entre les enfants à chaque échelon prédécédé, seule la part qui atteint un vivant lui est
+attribuée) ; R1 multiplie `part_par_souche * representant.part_relative` au lieu de diviser à plat.
+**Trou connexe découvert et traité en corrigeant** : une branche interne totalement éteinte sans
+descendance (distincte d'une souche entière éteinte, cas légitime déjà géré par exclusion) lève
+désormais explicitement `ConfigurationNonGeree` plutôt que de perdre silencieusement sa part — le
+droit d'accroissement entre co-représentants d'une même souche n'est pas dans le périmètre du POC,
+et le dire est plus honnête que de laisser l'invariant « somme = 1 » se rompre en silence.
+
+5 nouveaux tests de régression, dont un invariant hypothesis (`sum(part_relative) == 1` par
+souche) et la reproduction exacte du cas signalé par l'agent. 188 tests au total, tous verts,
+`domain/` toujours 100 %.
 
 ---
 
