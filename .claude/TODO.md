@@ -89,7 +89,7 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 
 | Phase | Contenu | Lot de rattachement | Durée |
 |---|---|---|---|
-| **P0** | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j |
+| **P0** ✅ | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j — **fait** |
 | **P1** | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. |
 | **P2** | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. |
 | **P3** | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j |
@@ -272,34 +272,54 @@ Devolu_back_source/
 
 ---
 
-## L0 — Socle du dépôt et conventions · ~0,5 semaine
+## L0 — Socle du dépôt et conventions · ~0,5 semaine — ✅ FAIT (phase P0, 2026-09-15)
 
 **Objectif** : `uv sync && poe check` vert sur un squelette vide, CI verte avant toute logique métier.
 
-- [ ] `pyproject.toml` — Python 3.12. Deps : `fastapi`, `uvicorn`, `pydantic>=2`, `pydantic-settings`,
-      `neo4j`, `redis`, `langgraph`, `langgraph-checkpoint-redis`, `litellm`, `structlog`,
-      `opentelemetry-sdk`, `pyyaml`. Dev : `pytest`, `pytest-asyncio`, `hypothesis`, `testcontainers`,
-      `ruff`, `mypy`, `pip-audit`, `poethepoet`. **Pas de SQLAlchemy, pas d'Alembic.**
-- [ ] Tâches `poe` : `check` (ruff + mypy + pytest), `up`/`down`, `load-referentiel`, `eval`, `openapi`, `serve`.
-- [ ] `mypy --strict` sur `src/devolu/domain` et `src/devolu/ports` **dès le départ** ; le reste rattrapé lot par lot.
-- [ ] `compose.yaml` — `neo4j:5-community` (7474/7687, plugin APOC), `redis:7-alpine`. Volumes nommés, healthchecks.
-- [ ] `src/devolu/settings.py` — `env_prefix="DEVOLU_"` : `neo4j_uri/user/password`, `redis_dsn`,
-      `llm_api_key: SecretStr`, `llm_model_fast`, `llm_model_strong`, `checkpoint_ttl_seconds: int = 7200`,
-      `env: Literal["dev","ci","prod"]`, `millesime_referentiel: str`.
-- [ ] `src/devolu/api/errors.py` — `class ProblemDetail(BaseModel)` conforme **RFC 9457** +
-      `install_exception_handlers(app)`. Aucun `HTTPException` nu ailleurs.
-- [ ] `src/devolu/observability/logging.py` — `structlog` JSON. **Jamais de valeur de cas dans un log** :
-      un processeur filtre par liste blanche de clés (CDC §1.6 « journalisation sans contenu »).
-- [ ] `src/devolu/main.py` — `create_app()`, `/healthz`, `/readyz` (Neo4j + Redis + millésime chargé).
-- [ ] `docs/adr/ADR-001..011.md` — une page par décision D1..D11 (contexte / décision / conséquences / statut).
-- [ ] `.github/workflows/ci.yml` — jobs `lint`, `test-unit`, `test-integration` (services conteneurisés),
-      `audit`, `openapi` (export + artefact), `eval` (**le jeu de référence en CI est non négociable**, CDC §2.3).
-- [ ] `CLAUDE.md` — conventions figées ici pour que les sessions suivantes ne réinventent rien.
+- [x] `pyproject.toml` — Python 3.12 (installé via `uv python install`, absent en local au départ).
+      Deps : `fastapi`, `uvicorn`, `pydantic>=2`, `pydantic-settings`, `neo4j`, `redis`, `langgraph`,
+      `langgraph-checkpoint-redis`, `litellm`, `structlog`, `opentelemetry-sdk`, `pyyaml`. Dev :
+      `pytest`, `pytest-asyncio`, `pytest-socket`, `hypothesis`, `testcontainers`, `ruff`, `mypy`,
+      `pip-audit`, `poethepoet`. **Pas de SQLAlchemy, pas d'Alembic.**
+- [x] Tâches `poe` : `check`, `lint`, `fmt`, `typecheck`, `test`, `up`/`down`, `load-referentiel`,
+      `eval`, `openapi`, `serve` (mode factory uvicorn, voir plus bas).
+- [x] `mypy --strict` sur `src/devolu/domain` et `src/devolu/ports` dès le départ (vert : aucun module
+      n'y existe encore, mais la configuration est en place et vérifiée par la CI).
+- [x] `compose.yaml` — **Redis seul** pour l'instant (écart assumé et documenté par rapport au plan
+      initial, cf. décision Q4 : Neo4j n'arrive qu'en phase P5, pour ne pas faire tourner un service
+      inutilisé avant que l'adaptateur qui le consomme existe). Validé manuellement contre un vrai
+      conteneur Redis : `/readyz` répond `"redis": "ok"`.
+- [x] `src/devolu/settings.py` — `env_prefix="DEVOLU_"`, `extra="forbid"`. `millesime_referentiel`
+      est le seul champ obligatoire (décision Q3) ; `neo4j_*` et `llm_*` sont optionnels jusqu'à ce
+      que leurs phases (P5, P6) les rendent nécessaires.
+- [x] `src/devolu/api/errors.py` — `ProblemDetail` conforme RFC 9457 + `install_exception_handlers`.
+      Couvre pour l'instant les erreurs de validation, HTTP et l'exception non gérée générique ; le
+      mapping des erreurs de domaine (`DomainError`) s'ajoutera en P2/P4 quand ce type existera.
+- [x] `src/devolu/observability/logging.py` — `structlog` JSON, filtre par liste blanche de clés.
+- [x] `src/devolu/main.py` — `create_app()` en **mode factory** (`uvicorn devolu.main:create_app
+      --factory`, pour qu'importer le module n'ait aucun effet de bord). `/healthz` (vivacité pure)
+      et `/readyz` (honnête sur ce qui est effectivement branché : Neo4j et le référentiel sont
+      annoncés `non_configure`/`non_charge` plutôt que simulés comme prêts).
+- [x] `docs/adr/ADR-001..011.md` — les 11 ADR, un par décision D1 à D11.
+- [x] `.github/workflows/ci.yml` — jobs `lint`, `typecheck`, `test-unit`, `audit`. **Écart assumé** :
+      `test-integration` (Neo4j, P5), `openapi` (P5) et `eval` (P1) ne sont pas encore des jobs CI —
+      ils seraient rouges par construction tant que leur contenu n'existe pas. Ajoutés phase par phase.
+- [x] `CLAUDE.md` — conventions figées.
+- [x] Stubs `scripts/export_openapi.py`, `scripts/load_referentiel.py`, `eval/harness.py` : chaque
+      tâche `poe` correspondante est câblée dès maintenant et échoue proprement (`SystemExit(1)`,
+      message explicite renvoyant à la phase qui l'implémentera), plutôt que de référencer un module
+      qui n'existe pas.
 
-**Tests** : `tests/unit/test_settings.py` (échec propre si variable obligatoire absente) ;
-`tests/unit/test_errors.py` (exception domaine → `application/problem+json` avec le bon `type`) ;
-`tests/security/test_logs_sans_contenu.py` (un log émis avec un montant ne doit pas contenir ce montant).
-**Sortie** : CI verte, `poe up` démarre les 2 services, `/healthz` répond.
+**Tests (13, tous verts)** : `tests/unit/test_settings.py` (échec propre si `millesime_referentiel`
+absent, rejet d'une variable inconnue) ; `tests/unit/test_errors.py` (exception non gérée → 500,
+route inexistante → 404, corps invalide → 422, le tout en `application/problem+json` ; une requête
+valide ne passe par aucun gestionnaire d'erreur) ; `tests/unit/test_main.py` (`/healthz`, `/readyz`
+honnête) ; `tests/security/test_logs_sans_contenu.py` (un montant et un prénom journalisés
+n'apparaissent jamais en sortie ; les clés de la liste blanche, elles, traversent le filtre).
+
+**Sortie** : `poe check` vert (ruff + `mypy --strict` + 13 tests) ; `docker compose up -d` puis
+`poe serve` validés manuellement — `/healthz` et `/readyz` répondent correctement contre un vrai
+Redis. CI non encore exécutée sur GitHub (le dépôt n'a pas encore de remote poussé à ce stade).
 
 ---
 
