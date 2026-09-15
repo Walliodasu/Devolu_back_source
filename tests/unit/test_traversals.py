@@ -133,6 +133,23 @@ def test_degre_parente_aucun_lien() -> None:
     assert degre_parente(g, "a", "b") is None
 
 
+def test_reference_inconnue_leve_key_error_plutot_que_de_se_taire() -> None:
+    """Régression trouvée par la vérification indépendante de la phase P2 : sans ce garde-fou,
+    `souches`/`ordre_appele` sur une référence inexistante (typiquement une faute de frappe côté
+    appelant) produisaient le même résultat qu'une souche légitimement éteinte — un `defunt`
+    inconnu ne doit jamais se confondre avec « aucun descendant »."""
+    g = _graphe_cas_03()
+
+    with pytest.raises(KeyError):
+        souches(g, "personne-qui-nexiste-pas")
+    with pytest.raises(KeyError):
+        representants(g, "personne-qui-nexiste-pas")
+    with pytest.raises(KeyError):
+        degre_parente(g, "personne-qui-nexiste-pas", "alice")
+    with pytest.raises(KeyError):
+        ordre_appele(g, "personne-qui-nexiste-pas")
+
+
 def test_representants_profondeur_excessive_signalee_pas_approximee() -> None:
     """Une chaîne de prédécès de 8 générations dépasse `max_degre=6` par défaut : la NFR
     « aveu d'ignorance » impose de signaler, jamais de deviner un résultat partiel."""

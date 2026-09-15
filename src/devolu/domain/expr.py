@@ -54,7 +54,18 @@ _FONCTIONS_AUTORISEES: Mapping[str, object] = {
 }
 
 
-def _verifier(noeud: ast.AST) -> None:
+# Profondeur maximale de l'arbre syntaxique vérifié par `_verifier`. Une `Condition` du
+# référentiel n'a aucune raison légitime de dépasser cette profondeur ; la borner explicitement
+# convertit un `RecursionError` non maîtrisé (trouvé par la vérification indépendante de la
+# phase P2, via une longue chaîne `1+1+1+...` sans parenthèses) en `ExpressionInterdite` propre.
+_PROFONDEUR_MAXIMALE = 50
+
+
+def _verifier(noeud: ast.AST, profondeur: int = 0) -> None:
+    if profondeur > _PROFONDEUR_MAXIMALE:
+        raise ExpressionInterdite(
+            f"expression trop profondément imbriquée (> {_PROFONDEUR_MAXIMALE} niveaux)"
+        )
     if not isinstance(noeud, _NOEUDS_AUTORISES):
         raise ExpressionInterdite(
             f"construction interdite dans une condition : {type(noeud).__name__}"
@@ -64,7 +75,7 @@ def _verifier(noeud: ast.AST) -> None:
     ):
         raise ExpressionInterdite("seuls les appels à min(), max() et age() sont autorisés")
     for enfant in ast.iter_child_nodes(noeud):
-        _verifier(enfant)
+        _verifier(enfant, profondeur + 1)
 
 
 def evaluer(expression: str, contexte: Mapping[str, Any]) -> bool:
@@ -76,6 +87,17 @@ def evaluer(expression: str, contexte: Mapping[str, Any]) -> bool:
     L'appel `eval()` qui suit n'exécute donc jamais que ce qui a déjà été validé nœud par nœud, et
     reçoit un espace de noms sans aucun accès aux builtins (`__builtins__: {}`).
     """
+    # Un `contexte` qui redéfinirait `min`/`max`/`age` écraserait silencieusement la fonction
+    # réelle dans l'espace de noms d'exécution ci-dessous — `_verifier` ne contrôle que le *nom*
+    # syntaxique d'un appel, jamais la valeur qui lui sera effectivement liée. Trouvé par la
+    # vérification indépendante de la phase P2 (produisait un `TypeError` brut, non un
+    # `ExpressionInterdite`, sur un contexte contenant par exemple une clé `age`).
+    collisions = set(contexte) & set(_FONCTIONS_AUTORISEES)
+    if collisions:
+        raise ExpressionInterdite(
+            f"le contexte ne peut pas redéfinir un nom réservé : {sorted(collisions)}"
+        )
+
     try:
         arbre = ast.parse(expression, mode="eval")
     except SyntaxError as exc:

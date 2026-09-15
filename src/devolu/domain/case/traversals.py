@@ -42,12 +42,24 @@ class Representant:
     degre: int  # degré de parenté avec le défunt : 1 = enfant, 2 = petit-enfant, etc.
 
 
+def _verifier_existe(g: FamilyGraph, ref: Ref) -> None:
+    """Lève `KeyError` si `ref` n'existe pas dans le graphe — plutôt que de laisser une référence
+    inconnue (typiquement une faute de frappe côté appelant) traverser silencieusement une
+    traversée et produire un résultat vide indiscernable d'un cas légitime (ex. une souche
+    réellement sans aucun représentant). Trouvé par la vérification indépendante de la phase P2 :
+    sans ce garde-fou, `ordre_appele` sur un `defunt` inexistant levait `ConfigurationNonGeree`
+    avec un message qui laissait croire qu'on avait bien vérifié l'absence de descendant."""
+    if ref not in g.personnes:
+        raise KeyError(f"{ref!r} n'existe pas dans le graphe familial")
+
+
 def souches(g: FamilyGraph, defunt: Ref) -> list[Souche]:
     """Les souches du premier ordre : un enfant direct du défunt par souche, vivant ou non.
 
     Triées par référence pour que le résultat soit déterministe (NFR Déterminisme, CDC §1.8) —
     l'ordre des enfants dans `liens_enfant` ne doit jamais influer sur la sortie.
     """
+    _verifier_existe(g, defunt)
     return [Souche(auteur=ref) for ref in sorted(g.enfants_de.get(defunt, ()))]
 
 
@@ -61,6 +73,7 @@ def representants(g: FamilyGraph, souche_auteur: Ref, max_degre: int = 6) -> lis
     une branche, on s'arrête là (il hérite directement) et on ne descend pas plus bas sur cette
     branche, même si l'un de ses propres enfants pourrait sembler plus proche du défunt en degré.
     """
+    _verifier_existe(g, souche_auteur)
     resultats: list[Representant] = []
 
     def _descendre(ref: Ref, degre: int) -> None:
@@ -89,6 +102,8 @@ def degre_parente(g: FamilyGraph, a: Ref, b: Ref) -> int | None:
     grand-parent-petit-enfant : degré 2) et la ligne collatérale (frères et sœurs, qui partagent
     un parent commun : degré 2), sans code séparé pour chaque cas.
     """
+    _verifier_existe(g, a)
+    _verifier_existe(g, b)
     if a == b:
         return 0
 

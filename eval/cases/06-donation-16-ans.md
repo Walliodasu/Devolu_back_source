@@ -11,6 +11,19 @@ Identique au cas 05, à un seul paramètre près : la donation de 80 000 € dat
 
 ## Calcul
 
+**0. Masse civile** (C. civ. art. 922, réunion fictive ; ADR-013) — *correction apportée après la
+vérification indépendante de la phase P1.* La réunion fictive de l'art. 922 n'a, à la différence
+du rappel fiscal de l'art. 784, **aucune limite de quinze ans** : la donation de 2010 y est
+réintégrée exactement comme au cas 05, alors même qu'elle est fiscalement « oubliée » ci-dessous.
+
+```
+masse civile = actif net (300 000) + donation réunie fictivement (80 000) = 380 000 €
+```
+
+**C'est le même montant qu'au cas 05** — la masse civile ne dépend pas du délai de quinze ans,
+seule l'assiette fiscale en dépend. Sans conséquence sur les droits calculés plus bas : Alice,
+enfant unique, n'a ici aucune réserve à faire valoir contre un autre héritier.
+
 **1. Part successorale d'Alice** (enfant unique) = 300 000 €.
 
 **2. Traitement de la donation** — au-delà de quinze ans, la donation est **oubliée** pour le calcul

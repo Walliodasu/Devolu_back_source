@@ -321,6 +321,15 @@ n'apparaissent jamais en sortie ; les clés de la liste blanche, elles, traverse
 `poe serve` validés manuellement — `/healthz` et `/readyz` répondent correctement contre un vrai
 Redis. CI non encore exécutée sur GitHub (le dépôt n'a pas encore de remote poussé à ce stade).
 
+**Vérification indépendante** (sous-agent distinct, consigne permanente à partir de cette phase) :
+**verdict JAUNE**, 2 constats, tous deux corrigés le jour même. (1) `/readyz` ne capturait que
+`redis.RedisError`, pas le `ValueError` que lève réellement `Redis.from_url()` sur une
+`DEVOLU_REDIS_DSN` malformée — plantait en 500 au lieu de répondre `"indisponible"` ; corrigé,
+test de régression ajouté. (2) `DEVOLU_MILLESIME_REFERENTIEL` fixée en CI (`test-unit`/`test-eval`)
+n'a aujourd'hui aucun effet réel (`tests/conftest.py` isole les tests de l'environnement réel,
+aucun test n'appelle `get_settings()` sans argument) — clarifié par un commentaire dans `ci.yml`
+plutôt que laissé trompeur.
+
 ---
 
 ## L1 — Jeu de référence et harnais d'évaluation · ~1,5 semaine ⚠️ goulot — ✅ FAIT (phase P1, 2026-09-15)
@@ -373,6 +382,18 @@ vérifié au niveau du fichier et pas seulement du type Python).
 **Sortie** : `poe eval` charge et valide les 9 cas puis échoue proprement, faute de moteur — la ligne de
 base est posée. Le contrat d'entrée (`EntreeCas`) est figé par l'usage avant que l'API (P5) ne soit écrite.
 
+**Vérification indépendante** (sous-agent distinct, sans lecture préalable de l'ADR-015 pour le
+volet le plus sensible) : **verdict VERT**. Volet A — les 9 cas recalculés de zéro, à partir des
+seules données d'entrée, sans relire les feuilles de calcul existantes : **9/9 exacts au centime**.
+Volet B — recherche indépendante (sources en partie différentes de celles déjà citées) sur
+l'article 788 III bis : **conclusion identique à l'ADR-015** (non-adoption), avec la même réserve
+de confiance (aucune lecture humaine directe de Légifrance dans un navigateur). Un constat mineur,
+sans impact chiffré : `masse_civile` des cas 05 et 06 omettait la réunion fictive des donations de
+l'ADR-013 (aucune limite de 15 ans, à la différence du rappel fiscal) — corrigé (300 000 € →
+380 000 € dans les deux cas ; identique entre les deux, puisque seule l'assiette *fiscale* dépend
+du délai de quinze ans, pas la masse *civile* — point pédagogique qui manquait aux deux feuilles
+de calcul, ajouté).
+
 ---
 
 ## L2 — Noyau de domaine pur : valeurs et graphe familial · ~1 semaine — ✅ FAIT (phase P2, 2026-09-15)
@@ -424,6 +445,26 @@ base est posée. Le contrat d'entrée (`EntreeCas`) est figé par l'usage avant 
 **Sortie** : couverture **100 %** sur `domain/` (objectif : ≥ 95 %) — mesurée avec `pytest-cov`, ajouté
 aux dépendances de développement (absent du plan initial). `mypy --strict` vert du premier coup sur les
 7 nouveaux modules. Zéro dépendance à une base.
+
+**Vérification indépendante** (sous-agent distinct, tentatives actives de contournement plutôt
+qu'une simple relecture) : **verdict JAUNE**, 4 constats réels, tous corrigés le jour même — aucun
+ne remettait en cause l'exactitude des résultats déjà produits, mais tous rompaient la promesse
+« signaler proprement, jamais planter au hasard » que `domain/` se donne à lui-même.
+(1) `expr.py` : une clé de `contexte` nommée `min`/`max`/`age` écrasait silencieusement la
+fonction réelle et provoquait un `TypeError` brut au lieu d'`ExpressionInterdite` — corrigé par un
+contrôle de collision explicite en tête d'`evaluer()`.
+(2) `expr.py` : `_verifier` récursif sans limite de profondeur ; une longue chaîne `1+1+1+...`
+sans parenthèses (donc jamais bloquée par la limite de CPython sur les parenthèses imbriquées)
+provoquait un `RecursionError` non capturé — corrigé par une profondeur maximale explicite (50).
+(3) `test_pas_de_float.py` ne détectait que `float(...)` et les annotations, jamais un littéral
+flottant nu (`0.6`, `1e3`, le piège classique `Decimal(1.1)`) — pourtant la façon la plus probable
+d'introduire un `float` en pratique — corrigé par un motif dédié, vérifié sans faux positif sur le
+code existant avant d'être adopté.
+(4) `traversals.py` : `souches()`/`ordre_appele()` ne validaient pas l'existence de `defunt` dans
+le graphe ; une référence inconnue (faute de frappe côté appelant) produisait le même résultat
+qu'une souche légitimement éteinte, un message trompeur — corrigé par un garde-fou explicite
+(`KeyError`) dans `souches`, `representants` et `degre_parente`.
+Chacun des quatre points est accompagné d'un test de régression nommé explicitement comme tel.
 
 ---
 

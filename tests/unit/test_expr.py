@@ -87,6 +87,24 @@ def test_import_statement_rejete() -> None:
         evaluer("import os", {})
 
 
+@pytest.mark.parametrize("nom_reserve", ["min", "max", "age"])
+def test_contexte_ne_peut_pas_redefinir_un_nom_reserve(nom_reserve: str) -> None:
+    """Régression trouvée par la vérification indépendante de la phase P2 : un `contexte`
+    contenant une clé `age` (un nom de fait plausible dans le domaine) écrasait silencieusement
+    la fonction réelle et provoquait un `TypeError` brut au lieu d'un `ExpressionInterdite`."""
+    with pytest.raises(ExpressionInterdite, match=nom_reserve):
+        evaluer(f"{nom_reserve}(1, 2)", {nom_reserve: 999, "autre": 1})
+
+
+def test_expression_trop_profondement_imbriquee_est_rejetee_proprement() -> None:
+    """Régression trouvée par la vérification indépendante de la phase P2 : une longue chaîne
+    sans parenthèses (donc jamais bloquée par la limite de CPython sur les parenthèses imbriquées)
+    provoquait un `RecursionError` non capturé dans `_verifier`."""
+    expression_profonde = "1" + "+1" * 500
+    with pytest.raises(ExpressionInterdite, match="imbriquée"):
+        evaluer(expression_profonde, {})
+
+
 def test_reference_a_builtins_ne_donne_pas_acces_au_module_reel() -> None:
     """`__builtins__` est syntaxiquement un nom ordinaire : la liste blanche ne le rejette pas
     en soi (elle n'interdit pas des identifiants précis, seulement des *constructions*). C'est

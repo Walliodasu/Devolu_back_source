@@ -17,6 +17,19 @@ barème qu'aujourd'hui — hypothèse nécessaire pour recalculer les droits « 
 
 ## Calcul
 
+**0. Masse civile** (C. civ. art. 922, réunion fictive ; ADR-013) — *correction apportée après la
+vérification indépendante de la phase P1, qui a relevé que ce champ oubliait la réunion fictive.*
+Contrairement au rappel fiscal de l'art. 784 (limité à quinze ans), la réunion fictive de l'art.
+922 pour le calcul de la réserve et de la quotité disponible n'a **aucune limite de temps** : la
+donation de 2014 y est réintégrée, que le rappel fiscal s'applique ou non.
+
+```
+masse civile = actif net (300 000) + donation réunie fictivement (80 000) = 380 000 €
+```
+
+Sans conséquence sur les droits calculés plus bas : Alice, enfant unique, n'a ici aucune réserve
+à faire valoir contre un autre héritier — ce champ reste purement informatif dans ce cas précis.
+
 **1. Part successorale d'Alice** (enfant unique) = 300 000 €.
 
 **2. Abattement résiduel** (CGI art. 784, alinéa sur les abattements ; ADR-012) :
