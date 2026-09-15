@@ -979,6 +979,20 @@ produit un schéma stable.
 réellement démarré et chargé). `poe eval` toujours 8/8 au centime (R1-R3 non touchés par cette
 moitié de P5). `poe load-referentiel` rejoué deux fois de suite sans duplication observée.
 
+**Vérification indépendante** (sous-agent distinct, Neo4j réellement démarré plutôt qu'une
+relecture de code seule) : **verdict VERT.** Idempotence reconfirmée par comptage direct des nœuds
+après trois exécutions consécutives du chargeur (`Tranche`/`PalierUsufruit`/`PalierReserve` inclus,
+aucun orphelin, aucun doublon). Équivalence des deux adaptateurs revérifiée champ par champ (pas
+seulement `==`) sur le barème `enfant` (tranche ouverte), l'usufruit à des âges limites, l'arrondi
+à `article_code` nul — précision `Decimal` et forme réduite des `Fraction` identiques des deux
+côtés. `_lier_article` (interpolation du label dans le Cypher) confirmé sûr : les six sites d'appel
+passent tous un littéral interne, jamais une donnée du YAML. Discipline lecture seule vérifiée en
+la violant volontairement puis en constatant que les deux tests de garde-fou
+(`test_pas_de_cypher_hors_adapter.py`, `test_referentiel_lecture_seule.py`) l'attrapent bien, avant
+de tout annuler proprement. `/readyz` revérifié sous ses trois états (non configuré, joignable,
+injoignable) : toujours 200, jamais de détail d'exception dans le corps, jamais compté dans
+`statut`. Aucun défaut trouvé.
+
 ---
 
 ## L7 — LangGraph : élicitation, agent adverse, rédaction, citation · ~2 semaines
