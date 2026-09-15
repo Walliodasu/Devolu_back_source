@@ -917,15 +917,67 @@ laissés en `[ ]` trompeur.
       artefact reconstruit, non versionné) plutôt qu'un diff Git direct sur un fichier ignoré.
 - [x] `tests/security/test_aucune_donnee_nominative.py` — ⭐ `alias`/`prenom` rejetés en 422, plus
       une preuve structurelle (aucun des deux champs n'apparaît dans le schéma OpenAPI lui-même).
-- [ ] `tests/security/test_aucune_ecriture.py` — **reporté à la seconde moitié de P5** (adaptateur
-      Neo4j) : ce test a besoin d'un Neo4j réellement branché pour vérifier `MATCH (n) RETURN
-      count(n)` inchangé après une simulation, qui n'existe pas encore à ce stade.
+- [x] `tests/security/test_aucune_ecriture.py` — après une simulation complète (et cinq d'affilée),
+      `MATCH (n) RETURN count(n)` dans Neo4j est inchangé. Marqué `integration` (voir ci-dessous).
 
-**Sortie (cette moitié de P5)** : serveur local fonctionnel — `poe serve` répond sur `/healthz`,
+**Sortie (première moitié de P5)** : serveur local fonctionnel — `poe serve` répond sur `/healthz`,
 `/readyz` (référentiel `"ok"`), `/v1/simulation` (vérifié en HTTP réel, pas seulement `TestClient`,
-sur le cas 01 : `31388.70 €`, identique au jeu de référence). `poe check` vert (282 tests),
-`poe openapi` produit un schéma stable. Neo4j (adaptateur, `load_referentiel.py` réel, sous-graphe
-de preuve, `test_aucune_ecriture.py`) reste à faire — seconde moitié de P5, voir plus haut.
+sur le cas 01 : `31388.70 €`, identique au jeu de référence). `poe check` vert. `poe openapi`
+produit un schéma stable.
+
+### 6c — Neo4j, seconde implémentation du port référentiel (L3, décision Q4)
+
+- [x] `compose.yaml` — service `neo4j:5-community` (image officielle gratuite, plugin APOC),
+      identifiants de développement local uniquement (jamais utilisés hors de ce fichier).
+- [x] `scripts/load_referentiel.py` — chargeur réel (était un stub), idempotent : chaque `MERGE`
+      porte sur la clé naturelle d'une **version** (`code` + `valid_from`, ou `portee` + `valid_from`
+      pour l'arrondi) — rejouable à volonté sans dupliquer. Vérifié par une double exécution
+      consécutive (mêmes comptes de nœuds). Modèle de graphe documenté dans le module lui-même :
+      `Article` fusionne `articles.yaml` + `citations.yaml` (1:1 par `article_code` dans ce
+      référentiel) ; `Bareme`/`BaremeUsufruit`/`BaremeReserve` portent leurs tranches/paliers comme
+      des nœuds enfants (`A_TRANCHE`/`A_PALIER`), recréés entièrement à chaque chargement plutôt que
+      mis à jour un par un — ils n'ont aucune identité propre hors de leur parent.
+- [x] `adapters/neo4j/snapshot.py` — `Neo4jReferentielSnapshot`, seconde implémentation de
+      `ReferentielReader`. Délègue la sélection bitemporelle à `bitemporel_select.visible` — **la
+      même fonction pure** que l'adaptateur mémoire, pas une réimplémentation en Cypher : les deux
+      adaptateurs ne peuvent donc pas diverger sur la sémantique de sélection par construction.
+      **Piège rencontré et corrigé** : Neo4j ne stocke jamais une propriété à `null` — une valeur
+      absente à l'écriture (`SET n.x = null`, ou une clé nulle dans un littéral de map) est
+      simplement **omise** du nœud, jamais conservée comme `null` lisible. Toute lecture d'un champ
+      optionnel (`borne_sup` d'une tranche ouverte, `age_max_exclu` du dernier palier,
+      `article_code` d'un arrondi, `renouvelable_ans`) doit donc utiliser `.get(...)`, jamais `[...]`
+      — une confusion initiale a fait échouer la comparaison sur le barème `enfant` (dernière
+      tranche, `borne_sup: null`) avant d'être repérée par l'égalité stricte avec l'adaptateur
+      mémoire. **Second piège** : `datetime($recorded_at)` en Cypher crée un horodatage **zoné**
+      (UTC par défaut) alors que le domaine attend un `datetime` naïf partout (`Bitemporel.
+      recorded_at`) — corrigé en `localdatetime($recorded_at)` à l'écriture ; sans ce correctif,
+      chaque comparaison d'égalité entre les deux adaptateurs échouait silencieusement sur le seul
+      champ `recorded_at`.
+- [x] Neo4j n'entre jamais dans le chemin de calcul chaud (**D2**, inchangé) : les résolveurs
+      continuent d'interroger `adapters.memory.ReferentielSnapshot`. `/v1/referentiel/*` reste
+      lui aussi sur l'adaptateur mémoire pour cette phase — l'équivalence stricte entre les deux
+      étant désormais prouvée par `test_ports_equivalents.py`, rien n'empêche de basculer ces
+      routes sur Neo4j plus tard sans changement de comportement, mais rien ne l'exigeait non plus.
+- [x] `/readyz` étendu : Neo4j vérifié pour de vrai (`verify_connectivity()`) quand
+      `DEVOLU_NEO4J_URI` est renseigné, `"non_configure"` sinon — jamais compté dans `pret` (D2 :
+      absent du chemin de calcul, un déploiement fonctionne sans).
+- [ ] Sous-graphe de preuve (UC-04) et requête inverse (« quelles règles changent si cet article est
+      modifié ») — **non fait**, reporté : ce sont des capacités d'exploration qui attendent un
+      consommateur réel (front, ou UC-08 explorateur public — lui-même hors POC, voir §0 ter), pas
+      un gain à construire à l'aveugle.
+
+**Tests**
+- [x] `tests/contract/test_ports_equivalents.py` — ⭐ les deux adaptateurs répondent identiquement
+      sur toute la surface du port (abattements, barèmes incluant les tranches, usufruit à tout âge
+      testé, réserve, régimes, exonérations, arrondi, citations dans l'ordre demandé), et lèvent la
+      même erreur (`ReferentielIncomplet`) sur une date hors plage. Marqué `integration` (voir
+      `pyproject.toml`, `addopts` : exclu par défaut de `poe test`/`poe check`, exécuté via le
+      nouveau `poe test-integration`).
+- [x] `tests/security/test_aucune_ecriture.py` — voir plus haut.
+
+**Sortie (P5 complet)** : `poe check` vert (283 tests), `poe test-integration` vert (40 tests, Neo4j
+réellement démarré et chargé). `poe eval` toujours 8/8 au centime (R1-R3 non touchés par cette
+moitié de P5). `poe load-referentiel` rejoué deux fois de suite sans duplication observée.
 
 ---
 

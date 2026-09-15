@@ -1,8 +1,9 @@
 # Socle d'infrastructure du POC — 0 €, sans GCP (voir .claude/TODO.md, §0 bis).
 #
-# Neo4j n'apparaît pas ici : il n'entre en jeu qu'à la phase P5, quand le référentiel bascule du
-# snapshot en mémoire (adapters.memory) vers l'adaptateur Neo4j (décision Q4). L'ajouter avant
-# aurait fait tourner un service inutilisé — contraire à la discipline « 0 €, minimal » du POC.
+# Neo4j Community (image officielle, gratuite) arrive à la phase P5 (seconde moitié), quand le
+# référentiel gagne une seconde implémentation du port `ReferentielReader` — décision Q4 : il reste
+# hors du chemin de calcul chaud (le snapshot mémoire, `adapters.memory`, sert toujours les
+# résolveurs), mais devient l'autorité et la surface d'exploration publique du référentiel.
 
 services:
   redis:
@@ -17,5 +18,24 @@ services:
       timeout: 3s
       retries: 5
 
+  neo4j:
+    image: neo4j:5-community
+    ports:
+      - "7474:7474" # console Neo4j Browser (dev uniquement)
+      - "7687:7687" # protocole Bolt (driver)
+    environment:
+      # Identifiants de développement local uniquement — jamais utilisés hors de ce compose.yaml
+      # (la configuration réelle transite par `settings.py`, préfixe `DEVOLU_`, jamais en dur).
+      NEO4J_AUTH: "neo4j/devolu-dev-only"
+      NEO4J_PLUGINS: '["apoc"]'
+    volumes:
+      - devolu_neo4j_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-O", "/dev/null", "http://localhost:7474"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   devolu_redis_data:
+  devolu_neo4j_data:

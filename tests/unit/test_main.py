@@ -47,6 +47,26 @@ def test_readyz_signale_redis_indisponible_sans_planter(settings_test: Settings)
     assert reponse.json()["composants"]["redis"] in {"ok", "indisponible"}
 
 
+def test_readyz_signale_neo4j_indisponible_sans_planter() -> None:
+    """Neo4j configuré (`DEVOLU_NEO4J_URI` renseigné) mais injoignable — un port qui n'écoute pas,
+    sans dépendre d'un conteneur réel — doit rester un `/readyz` 200 dégradé, jamais un 500."""
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        millesime_referentiel="2026-09-15",
+        neo4j_uri="bolt://localhost:1",
+        neo4j_user="neo4j",
+        neo4j_password="peu-importe",  # type: ignore[arg-type]
+    )
+
+    reponse = _client(settings).get("/readyz")
+
+    assert reponse.status_code == 200
+    assert reponse.json()["composants"]["neo4j"] == "indisponible"
+    # Neo4j n'est pas sur le chemin de calcul (D2) : son indisponibilité ne dégrade jamais `pret`
+    # à elle seule — seuls redis et le référentiel comptent (voir `main.py`, docstring de `readyz`).
+    assert reponse.json()["statut"] in {"ok", "degrade"}
+
+
 def test_readyz_survit_a_une_dsn_redis_malformee() -> None:
     """`Redis.from_url()` lève un `ValueError` — pas un `redis.RedisError` — sur une DSN dont le
     schéma est invalide, avant même toute tentative réseau. Régression trouvée par la vérification

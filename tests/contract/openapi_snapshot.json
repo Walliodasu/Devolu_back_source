@@ -1002,7 +1002,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.\n\nLe référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié à partir de la phase\nP5 : chargé et interrogé pour de vrai, jamais supposé prêt. Neo4j n'entre en jeu qu'à la\nseconde moitié de P5 (implémentation Neo4j du port référentiel, décision Q4) : encore\nannoncé `non_configure` jusque-là, pour ne jamais laisser croire qu'un composant est prêt\nalors qu'il n'existe pas encore.",
+        "description": "Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.\n\nLe référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié depuis la phase P5 :\nchargé et interrogé pour de vrai, jamais supposé prêt. Neo4j reste `non_configure` tant\nque `DEVOLU_NEO4J_URI` n'est pas renseigné — il n'est pas sur le chemin de calcul (D2), un\ndéploiement peut fonctionner sans, `/readyz` ne doit donc jamais le compter dans `pret`.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

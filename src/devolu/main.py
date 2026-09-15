@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+import neo4j
 import redis
 import structlog
 from fastapi import FastAPI
@@ -52,11 +53,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def readyz() -> dict[str, Any]:
         """Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.
 
-        Le référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié à partir de la phase
-        P5 : chargé et interrogé pour de vrai, jamais supposé prêt. Neo4j n'entre en jeu qu'à la
-        seconde moitié de P5 (implémentation Neo4j du port référentiel, décision Q4) : encore
-        annoncé `non_configure` jusque-là, pour ne jamais laisser croire qu'un composant est prêt
-        alors qu'il n'existe pas encore.
+        Le référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié depuis la phase P5 :
+        chargé et interrogé pour de vrai, jamais supposé prêt. Neo4j reste `non_configure` tant
+        que `DEVOLU_NEO4J_URI` n'est pas renseigné — il n'est pas sur le chemin de calcul (D2), un
+        déploiement peut fonctionner sans, `/readyz` ne doit donc jamais le compter dans `pret`.
         """
         composants: dict[str, str] = {}
 
@@ -82,7 +82,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             millesime_referentiel = settings.millesime_referentiel
             logger.error("readyz_referentiel_indisponible", type_exception=type(exc).__name__)
 
-        composants["neo4j"] = "non_configure"
+        if settings.neo4j_uri and settings.neo4j_user and settings.neo4j_password:
+            try:
+                driver = neo4j.GraphDatabase.driver(
+                    settings.neo4j_uri,
+                    auth=(settings.neo4j_user, settings.neo4j_password.get_secret_value()),
+                )
+                try:
+                    driver.verify_connectivity()
+                    composants["neo4j"] = "ok"
+                finally:
+                    driver.close()
+            except neo4j.exceptions.GqlError as exc:
+                # Base commune à `DriverError` (ex. `ServiceUnavailable`, connexion impossible)
+                # et `Neo4jError` (erreur renvoyée par le serveur) — les deux doivent dégrader
+                # `/readyz` proprement, jamais planter en 500.
+                composants["neo4j"] = "indisponible"
+                logger.error("readyz_neo4j_indisponible", type_exception=type(exc).__name__)
+        else:
+            composants["neo4j"] = "non_configure"
 
         pret = composants["redis"] == "ok" and composants["referentiel"] == "ok"
         return {

@@ -52,6 +52,7 @@ lint = "ruff check ."
 fmt = "ruff format ."
 typecheck = "mypy src/devolu"
 test = "pytest"
+test-integration = "pytest -m integration"
 check = ["lint", "typecheck", "test"]
 up = "docker compose up -d"
 down = "docker compose down"
@@ -114,7 +115,7 @@ strict = true
 minversion = "8.0"
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m \"not integration\""
 markers = [
     "integration: nécessite des services externes (Neo4j, Redis) — exclu par défaut en local sans compose.",
 ]
