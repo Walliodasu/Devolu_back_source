@@ -1,0 +1,74 @@
+"""Point d'entrée FastAPI.
+
+`create_app()` est la seule façon de construire l'application — jamais d'`app = FastAPI()` au
+niveau module ailleurs dans le dépôt. Le serveur se lance en mode « factory » d'uvicorn
+(`uvicorn devolu.main:create_app --factory`, voir la tâche `poe serve`) : rien n'est instancié à
+l'import du module, ce qui garde le module important sans effet de bord pour les tests.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import redis
+import structlog
+from fastapi import FastAPI
+
+from devolu.api.errors import install_exception_handlers
+from devolu.observability.logging import configurer_logging
+from devolu.settings import Settings, get_settings
+
+logger = structlog.get_logger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Construit l'application. `settings` est injectable pour les tests ; sinon lu depuis l'env."""
+    settings = settings or get_settings()
+    configurer_logging(settings.env)
+
+    app = FastAPI(
+        title="Dévolu — API de simulation de transmission patrimoniale",
+        version="0.1.0",
+        description=(
+            "Outil de simulation à vocation informative. Résultats non opposables ; "
+            "validation par un professionnel (notaire, CGP) nécessaire avant toute décision."
+        ),
+    )
+    app.state.settings = settings
+    install_exception_handlers(app)
+
+    @app.get("/healthz", tags=["infra"])
+    async def healthz() -> dict[str, Any]:
+        """Vivacité seule : le processus répond. Ne vérifie aucune dépendance externe."""
+        return {"statut": "ok", "horodatage": datetime.now(UTC).isoformat()}
+
+    @app.get("/readyz", tags=["infra"])
+    async def readyz() -> dict[str, Any]:
+        """Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.
+
+        Neo4j et le référentiel n'entrent en jeu qu'aux phases P3/P5 du POC (voir
+        `.claude/TODO.md`, décision Q4) : ils sont annoncés `non_configure` plutôt que vérifiés,
+        pour ne jamais laisser croire qu'un composant est prêt alors qu'il n'existe pas encore.
+        """
+        composants: dict[str, str] = {}
+
+        try:
+            client = redis.Redis.from_url(settings.redis_dsn, socket_connect_timeout=1)
+            client.ping()
+            composants["redis"] = "ok"
+        except redis.RedisError as exc:
+            composants["redis"] = "indisponible"
+            logger.error("readyz_redis_indisponible", type_exception=type(exc).__name__)
+
+        composants["neo4j"] = "non_configure"
+        composants["referentiel"] = "non_charge"
+
+        pret = composants["redis"] == "ok"
+        return {
+            "statut": "ok" if pret else "degrade",
+            "composants": composants,
+            "millesime_referentiel": settings.millesime_referentiel,
+        }
+
+    return app

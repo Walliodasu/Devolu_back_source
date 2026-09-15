@@ -1,0 +1,21 @@
+# Socle d'infrastructure du POC — 0 €, sans GCP (voir .claude/TODO.md, §0 bis).
+#
+# Neo4j n'apparaît pas ici : il n'entre en jeu qu'à la phase P5, quand le référentiel bascule du
+# snapshot en mémoire (adapters.memory) vers l'adaptateur Neo4j (décision Q4). L'ajouter avant
+# aurait fait tourner un service inutilisé — contraire à la discipline « 0 €, minimal » du POC.
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - devolu_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  devolu_redis_data:

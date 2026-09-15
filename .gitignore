@@ -1,0 +1,26 @@
+# Environnement
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# uv
+.python-version
+
+# Outils
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.hypothesis/
+htmlcov/
+.coverage
+
+# Éditeurs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Artefacts générés (reconstruits par `poe openapi` / `poe eval`)
+openapi.json
+eval/rapport.md

@@ -1,0 +1,835 @@
+# Dévolu — Backend · Plan d'implémentation
+
+> Source : `devolu-cahier-des-charges.md` v1.0 (septembre 2026). Périmètre : **backend uniquement**.
+> **Cible immédiate : un POC fonctionnel**, démontrable de bout en bout, sur des services **100 % gratuits,
+> sans GCP** — Docker en local + clé **Google AI Studio gratuite** pour Gemini. Le plan complet (L0→L8)
+> reste écrit plus bas et sert de suite ; le POC en est un sous-ensemble strict, jamais un chemin parallèle.
+> État : **PLAN — aucune ligne de code écrite.**
+> Thèse à protéger tout au long : *le graphe porte les règles, le solveur Python fait l'arithmétique,
+> le LLM n'interroge et ne rédige jamais un calcul* — et **le serveur ne stocke rien**.
+
+---
+## 0. Contexte constaté (audit du 15/09/2026)
+
+| Fait | Conséquence sur le plan |
+|---|---|
+| `Devolu_back_source` et `Devolu_front_source` : **0 commit**, 0 fichier, remotes GitHub distincts | Deux dépôts, pas de mono-repo. Le contrat entre les deux est **`openapi.json` publié en artefact CI**, consommé par le front via `openapi-typescript`. |
+| Aucun `CLAUDE.md`, `CONTRIBUTING.md` ni code existant | **Aucun gabarit de code à imiter.** Le lot **L0 fixe les conventions** ; tous les lots suivants s'y conforment. |
+| `Ariane_back_source` (projet prédécesseur cité au CDC) ne contient qu'un `.claude/TODO.md` — pas de code | Le gabarit disponible est **conventionnel, pas structurel** : on reprend ses choix d'outillage et son style (uv, poe, ruff, mypy strict, ADR, RFC 9457, structlog, ports/adapters) pour que les deux projets de portfolio se lisent pareil. |
+| `make` absent (Windows) | **`poethepoet`** : tâches déclarées dans `pyproject.toml`, multiplateforme. Pas de Makefile. |
+| `uv` / `poetry` absents ; Python 3.11.9 et 3.14.2 présents | Installer **`uv`** (`pip install uv`), qui gère aussi le toolchain. Cible **Python 3.12** (3.14 trop récent pour LangGraph/LiteLLM). |
+| Docker 29 + Compose v2 présents | Neo4j + Redis en conteneurs locaux. |
+| Node 24 présent | Suffit pour `openapi-typescript` en CI. |
+
+**Écart de nature avec Ariane, qui simplifie tout** : pas de PostgreSQL, pas de SQLAlchemy, pas d'Alembic,
+pas de multi-tenant, pas de RLS, pas de chiffrement applicatif, pas d'ingestion industrielle.
+Le CDC §2.3 l'énonce : « une strate entière du projet disparaît ». Le plan ci-dessous en tire les conséquences.
+
+---
+
+## 0 bis. Contrainte d'infrastructure : 0 €, sans GCP
+
+Tout le CDC §2.3 (Cloud Run, VM GCE, Vertex AI, budget 45-60 €/mois) est remplacé. **Coût mensuel visé : 0 €.**
+
+| CDC (payant / GCP) | Remplacement retenu | Coût | Réserve |
+|---|---|---|---|
+| Vertex AI (Gemini) | **Google AI Studio**, clé gratuite, via **LiteLLM** (préfixe `gemini/`) | 0 € | Le palier gratuit prévoit une réutilisation des contenus soumis. **Ici c'est sans conséquence** : grâce à **D5**, un prompt ne contient que des `ref` opaques, des montants et des codes d'article — jamais une identité. C'est le seul projet des deux où le palier gratuit est réellement sain. |
+| VM GCE pour Neo4j | **Neo4j 5 Community** en conteneur (APOC Core inclus) | 0 € | Option `AuraDB Free` si une démo en ligne devient nécessaire ; le référentiel (~60 articles) tient très largement dans le plafond. |
+| Memorystore / Redis | `redis:7-alpine` en conteneur | 0 € | — |
+| Cloud Run | **Docker Compose en local** pour le POC | 0 € | Démo publique reportée après le POC (Fly.io / Koyeb / Render free tier). Le `Dockerfile` est écrit dès P0 pour que ce soit un non-événement. |
+| Secret Manager | `.env` non versionné + `pydantic-settings` ; `.env.example` versionné | 0 € | Écart assumé ; sans base de données utilisateur, l'exposition est très faible. |
+| Langfuse auto-hébergé sur VM | **OpenTelemetry → exporteur console** en dev ; Langfuse Cloud free tier (UE) branché seulement en P6 | 0 € | Le self-host v3 (ClickHouse + MinIO) est disproportionné pour un POC. |
+| Terraform GCP | Hors périmètre POC ; `compose.yaml` + `poe` font foi | 0 € | — |
+| GitHub Actions | Gratuit (dépôt public) | 0 € | Le job `eval` tourne **hors ligne** grâce au cache LLM ; il ne consomme pas le quota Gemini. |
+
+**Modèles LLM** : deux alias dans `.env`, `DEVOLU_LLM_MODEL_FAST` et `..._STRONG`, tous deux sur un modèle
+Gemini du palier gratuit. Changer de fournisseur = une ligne. Le quota gratuit est journalier : d'où le
+**cache LLM persistant** (clé `sha256(modèle + prompt)`) dès P6, qui sert aussi la reproductibilité.
+
+---
+
+## 0 ter. Périmètre du POC, et ce qui attend
+
+Le POC doit prouver la thèse — *chaque euro remonte à un article versionné, et le moteur tient les cas que
+les simulateurs gratuits ratent* — pas couvrir le droit des successions.
+
+**Dans le POC**
+
+- Dévolution en **ligne directe** : conjoint survivant + descendants, représentation à profondeur
+  quelconque, réserve et quotité disponible.
+- Régimes matrimoniaux : **communauté réduite aux acquêts** et **séparation de biens**.
+- Donations antérieures et **rappel fiscal des quinze ans**.
+- **Assurance-vie** sous les deux régimes (art. 990 I et 757 B) sur un même contrat.
+- **Démembrement** au barème de l'art. 669.
+- Abattements par lien de parenté, **bel-enfant** (art. 788 III bis) et **handicap** cumulable.
+- Traçabilité intégrale : chaque `LigneCalcul` porte son article, sa version et son URL Légifrance.
+- API sans état : `POST /v1/simulation`, `/v1/devolution`, `/v1/droits` + référentiel public en lecture.
+- **Sous-graphe de preuve** servi depuis Neo4j (UC-04, l'écran signature).
+- LangGraph **minimal** : élicitation, agent adverse, citateur.
+- **9 cas de référence au centime**, et le comparatif contre un LLM seul et un RAG vectoriel.
+
+**Reporté après le POC** (déjà décrit dans les lots L0→L8 plus bas)
+
+- Ordres 2, 3 et 4 (père et mère, frères et sœurs, ascendants et collatéraux ordinaires) et la **fente** —
+  **signalés comme `configuration_non_geree`**, jamais approximés. Cela retire du POC les cas 13 et 14.
+- Famille recomposée au sens du cas 11 (enfants d'un premier lit **et** communs) et le cas 07
+  (deux donations à fenêtres différentes) : ils n'ajoutent pas de mécanique nouvelle, seulement du volume
+  de vérification juridique.
+- Explorateur public du référentiel (UC-08), export PDF (UC-07), scénarios comparés (UC-05, R4).
+- Déploiement public et Terraform.
+
+**Le jeu de référence du POC : 9 cas** repris de l'annexe A du CDC —
+`01` socle, `02` séparation de biens, `03` représentation une souche, **`04` représentation à deux
+niveaux**, `05` donation à 12 ans, `06` donation à 16 ans, **`09` assurance-vie éclatée 990 I / 757 B**,
+`10` démembrement à 67 ans, **`12` bel-enfant**. Les trois en gras sont les cas de démonstration désignés
+par le CDC ; `12` est l'exemple qui ouvre le cahier des charges.
+
+**Séquence du POC** — chaque phase `P*` est un sous-ensemble du lot `L*` correspondant, décrit en détail
+plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
+
+| Phase | Contenu | Lot de rattachement | Durée |
+|---|---|---|---|
+| **P0** | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j |
+| **P1** | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. |
+| **P2** | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. |
+| **P3** | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j |
+| **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. |
+| **P5** | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. |
+| **P6** | LangGraph minimal (élicitation, adverse, citateur) sur Gemini gratuit + comparatif des baselines | L7 réduit + L8 (comparatif) | 1,5 sem. |
+
+**Total POC : ~6 semaines** à 13 h/semaine. Critère de fin : `POST /v1/simulation` répond en moins de
+1,5 s sur les 9 cas, chaque montant renvoie à son article, et le tableau comparatif est écrit.
+
+---
+## 1. Lecture critique du cahier des charges
+
+Six points où le CDC est incomplet, ambigu ou techniquement infaisable tel qu'écrit.
+Chacun est tranché plus bas par une décision `D*`, ou renvoyé en §7 s'il demande un arbitrage.
+
+### 1.1 `apoc.graph.fromData` ne permet **pas** la requête du §2.4 — blocage technique réel
+
+Le CDC veut projeter le graphe familial « en mémoire via `CALL apoc.graph.fromData` », puis exécuter :
+
+```cypher
+MATCH chemin = (souche)<-[:ENFANT_DE*1..6]-(representant:Personne)
+```
+
+Or `apoc.graph.fromData` produit un **graphe virtuel** : un objet retourné, non indexé, **non interrogeable
+par `MATCH`**. Un chemin de longueur variable exige des nœuds réellement écrits. Les deux seules sorties
+sont donc : (a) écrire le graphe familial dans Neo4j puis le supprimer — ce qui contredit frontalement la
+promesse « rien n'est persisté », ouvre un risque de fuite inter-requêtes et de concurrence ; ou (b) faire
+la traversée **en Python pur**. Un arbre familial fait 5 à 30 nœuds : un parcours en largeur coûte quelques
+microsecondes contre quelques millisecondes par aller-retour Neo4j. → **D1**.
+
+### 1.2 Le chemin chaud ne supporte pas d'aller-retour base
+
+`POST /v1/simulation` vise **< 1,5 s p95** (CDC §1.8) et `POST /v1/scenarios` relance R1→R3 sur *chaque*
+variante (CDC §2.5 R4). Avec 20 scénarios × 10 lectures de référentiel, un accès Neo4j par lecture rend la
+cible inatteignable. Le référentiel fait ~60 articles : il tient intégralement en mémoire. → **D2**.
+
+### 1.3 Le CDC confond deux masses qui ne sont pas la même
+
+- La **masse de calcul civile** (C. civ. art. 922) sert à déterminer réserve et quotité disponible :
+  actif net **+ donations rapportables réunies fictivement**, à leur valeur au décès.
+- L'**assiette fiscale** (CGI art. 784) sert à calculer les droits : part taxable **+ donations de moins
+  de quinze ans**, à leur valeur *au jour de la donation*.
+
+Les deux périmètres, les deux dates de valorisation et les deux fenêtres temporelles diffèrent. Le CDC §2.5
+ne les distingue pas (R2 produit une `Masse` unique). Les confondre est l'erreur classique du domaine, et
+elle fausserait silencieusement réserve *et* droits. → **D6**.
+
+### 1.4 Le rappel fiscal ne consomme pas que l'abattement
+
+Le CDC §1 et la requête Cypher §2.4 ne modélisent que la consommation de l'abattement. L'article 784 al. 3
+du CGI prévoit en outre que les droits sont liquidés **en ajoutant la valeur des donations antérieures** à
+la part taxable : les **tranches basses du barème sont elles aussi consommées**. Sur le cas 05 du jeu de
+référence (donation de 80 000 € il y a 12 ans), ignorer ce point donne un résultat faux tout en paraissant
+juste. **À trancher texte en main au lot L1**, avant d'écrire R3 : c'est exactement le type d'erreur que
+le risque R1 du CDC désigne comme critique.
+
+### 1.5 L'option du conjoint survivant n'est pas une donnée calculable
+
+En présence d'enfants tous communs, l'article 757 du Code civil ouvre au conjoint une **option** entre le
+quart en pleine propriété et la totalité en usufruit. Personne ne peut la deviner : ni le moteur, ni le LLM.
+Le CDC dit « appliquer les droits du conjoint survivant » sans dire comment l'option est traitée. → **D7**.
+
+### 1.6 Le checkpoint Redis contient les données du cas
+
+Le CDC §1.6 promet « aucune donnée dans les prompts », puis §2.3 place l'état LangGraph — qui contient
+`case: FamilyGraph`, donc les `alias` éventuellement saisis par l'utilisateur — dans Redis pendant 2 h.
+La promesse et l'architecture ne coïncident pas tout à fait. La correction est peu coûteuse et se prend
+maintenant, parce qu'elle change le contrat d'API : **les prénoms ne quittent jamais le navigateur**. → **D5**.
+
+---
+
+## 2. Choix structurants (tranchés — voir §7 pour le raisonnement)
+
+- **D1 · Le graphe familial ne touche jamais Neo4j.** Les traversées (représentation à profondeur inconnue,
+  souches, degrés) sont du **Python pur** sur une structure immuable. Conséquences : la promesse « rien
+  n'est persisté » devient **vraie par construction et testable** (aucune clause d'écriture Cypher dans le
+  dépôt hors chargeur de référentiel) ; R1→R3 sont testables **sans aucune base** ; la latence p95 cesse
+  d'être un sujet. *Engageant : c'est le squelette de tout le domaine.*
+  → La thèse « graphe » du CDC survit intacte : le graphe sert la **traçabilité** (Regle → ArticleLoi →
+  Citation), le **sous-graphe de preuve** et la **requête inverse** « que change une modification de cet
+  article » — pas l'arithmétique. C'est déjà la réponse prévue au risque R4 (CDC §5).
+- **D2 · Le référentiel est chargé une fois en snapshot immuable.** `ReferentielSnapshot` construit au
+  démarrage (et sur bump de version), indexé par `as_of`. Neo4j est la **source d'autorité et la surface
+  d'exploration publique** (UC-08, sous-graphe de preuve), pas le chemin chaud. *Engageant, mais isolé
+  derrière le port `ReferentielReader`.*
+- **D3 · Le YAML versionné est la source de vérité du référentiel ; Neo4j en est une projection
+  reconstructible.** `referentiel/*.yaml` est diffable en revue de PR et relisible par un étudiant en
+  notariat (mitigation R1 du CDC). `poe load-referentiel` reconstruit le graphe de zéro, idempotent.
+  *Engageant : définit le sens de toutes les écritures.*
+- **D4 · Les quotes-parts civiles sont des `fractions.Fraction` exactes.** `Decimal` n'apparaît qu'au
+  passage à l'euro. Motif : l'invariant « la somme des quotes-parts vaut exactement 1 » doit être vrai
+  *exactement*, y compris pour 1/3 réparti en souches (1/3 → 1/6 + 1/6). En `Decimal`, il est faux.
+  *Engageant : c'est dans la signature de R1, R2 et de tous les schémas de sortie.*
+- **D5 · Aucun prénom ne quitte le navigateur.** L'API ne connaît que des `ref` opaques (`p1`, `p2`…) ;
+  la table `ref → prénom` vit dans le `SignalStore` Angular. Conséquences : « aucune donnée dans les
+  prompts » devient vrai par construction ; le checkpoint Redis est anonyme sans traitement ; le test
+  automatisé exigé au CDC §1.6 se réduit à une validation de schéma (`alias` **absent** du modèle d'entrée).
+  *Engageant : contrat d'API, à figer avant le front.*
+- **D6 · Deux masses distinctes, jamais fusionnées.** `MasseCivile` (art. 922 → réserve, quotité
+  disponible) et `AssietteFiscale` (art. 784 → droits). R2 produit les deux. *Engageant : modèle de données.*
+- **D7 · L'option du conjoint est une entrée, jamais une supposition.** `option_conjoint:
+  Literal["quart_pp", "usufruit_total", "non_exercee"]`. Si `non_exercee`, R1 retourne **les deux
+  branches** chiffrées plutôt qu'un choix arbitraire — c'est la NFR « aveu d'ignorance » appliquée, et
+  c'est aussi un bon écran produit. *Engageant : forme de sortie de R1.*
+- **D8 · Élicitation et agent adverse : détection déterministe, LLM uniquement pour formuler.** Un
+  `MissingFact` n'est émis que si une **règle effectivement atteinte** dans le calcul a réclamé le fait
+  absent ; la question est donc *dérivée du calcul*, pas d'une liste rédigée par un LLM. C'est ce qui rend
+  la NFR « aucune question inutile » **testable** (voir L7). *Réversible.*
+- **D9 · Bitemporalité dans le modèle dès L3, un seul axe exposé en v1.** `valid_from`/`valid_to` (quand la
+  règle s'applique) et `recorded_at` (quand nous l'avons connue). L'API expose `as_of` ; `X-Known-As-Of`
+  reste optionnel. Motif : rejouer une simulation d'hier à l'identique après une réforme (risque R2 du CDC).
+  *Réversible côté API, engageant côté données.*
+- **D10 · Les règles d'arrondi sont des données du référentiel, pas du code.** L'arrondi des DMTG et celui
+  de l'assiette sont des règles fiscales datées : `RegleArrondi {portee, unite, mode}` dans le YAML.
+  *Réversible.*
+- **D11 · Deux dépôts, contrat OpenAPI.** Aucun code partagé back/front. `poe openapi` publie l'artefact.
+
+---
+
+## 3. Arborescence cible
+
+```
+Devolu_back_source/
+├─ pyproject.toml              # uv + ruff + mypy strict + poe
+├─ compose.yaml                # neo4j:5-community (APOC), redis:7-alpine
+├─ Dockerfile                  # multi-stage, utilisateur non-root
+├─ .env.example
+├─ .github/workflows/ci.yml
+├─ CLAUDE.md                   # conventions figées (écrit en L0)
+├─ docs/adr/                   # ADR-001..011 = les décisions D1..D11
+├─ referentiel/                # ⭐ SOURCE DE VÉRITÉ (D3) — YAML relu à la main
+│  ├─ articles.yaml            # CGI 669, 750 ter, 757 B, 777, 779, 784, 788, 790 G, 990 I
+│  │                           # C. civ. 720-767, 912-930
+│  ├─ abattements.yaml
+│  ├─ baremes.yaml             # tranches par lien de parenté
+│  ├─ bareme_usufruit.yaml     # art. 669, par tranche d'âge révolu
+│  ├─ liens_parente.yaml
+│  ├─ conditions.yaml          # expressions évaluables (bel-enfant, handicap…)
+│  ├─ regimes_matrimoniaux.yaml
+│  ├─ arrondis.yaml            # D10
+│  └─ citations.yaml           # extrait + ancre + URL Légifrance
+├─ eval/
+│  ├─ schema.py                # schéma Pydantic d'un cas
+│  ├─ cases/*.json             # ⭐ les 15 cas (livrable de L1)
+│  ├─ harness.py               # exécution + métriques + rapport Markdown
+│  └─ baselines/               # llm_seul.py, rag_vectoriel.py (L8)
+├─ src/devolu/
+│  ├─ settings.py              # pydantic-settings, source unique de configuration
+│  ├─ main.py                  # create_app() -> FastAPI
+│  ├─ domain/                  # PUR — aucun I/O, aucun import Neo4j/LLM
+│  │  ├─ values.py             # Argent(Decimal), QuotePart(Fraction), Periode, Bitemporel
+│  │  ├─ case/
+│  │  │  ├─ models.py          # Personne, Bien, Contrat, Prime, Donation, FamilyGraph
+│  │  │  └─ traversals.py      # ⭐ souches, représentation, degrés, ordres — Python pur (D1)
+│  │  ├─ referentiel/          # modèles de l'ontologie (§2.4)
+│  │  ├─ expr.py               # évaluateur de Condition (AST liste blanche, jamais eval)
+│  │  ├─ trace.py              # LigneCalcul, Preuve — la traçabilité est un type, pas un log
+│  │  ├─ errors.py             # DomainError -> ConfigurationNonGeree, ReferentielIncomplet…
+│  │  └─ resolvers/
+│  │     ├─ r1_devolution.py
+│  │     ├─ r2_liquidation.py
+│  │     ├─ r3_fiscalite.py
+│  │     └─ r4_scenarios.py
+│  ├─ ports/                   # Protocols : ReferentielReader, LLM, Clock
+│  ├─ adapters/
+│  │  ├─ neo4j/{driver,referentiel_repository,queries/*.cypher}
+│  │  ├─ memory/snapshot.py    # ⭐ ReferentielSnapshot (D2) — impl. du même port
+│  │  ├─ redis/checkpoints.py
+│  │  └─ llm/{router,cache,guards,prompts/}
+│  ├─ agents/
+│  │  ├─ state.py              # SimulationState (CDC §2.6)
+│  │  ├─ graph.py
+│  │  └─ nodes/{elicitor,adversary,redactor,citator}.py
+│  ├─ api/{deps,errors,routers/,schemas/}
+│  └─ observability/{logging,tracing}.py
+├─ scripts/load_referentiel.py  # YAML -> Neo4j, idempotent
+└─ tests/{unit,integration,security,contract,eval}/
+```
+
+---
+
+## L0 — Socle du dépôt et conventions · ~0,5 semaine
+
+**Objectif** : `uv sync && poe check` vert sur un squelette vide, CI verte avant toute logique métier.
+
+- [ ] `pyproject.toml` — Python 3.12. Deps : `fastapi`, `uvicorn`, `pydantic>=2`, `pydantic-settings`,
+      `neo4j`, `redis`, `langgraph`, `langgraph-checkpoint-redis`, `litellm`, `structlog`,
+      `opentelemetry-sdk`, `pyyaml`. Dev : `pytest`, `pytest-asyncio`, `hypothesis`, `testcontainers`,
+      `ruff`, `mypy`, `pip-audit`, `poethepoet`. **Pas de SQLAlchemy, pas d'Alembic.**
+- [ ] Tâches `poe` : `check` (ruff + mypy + pytest), `up`/`down`, `load-referentiel`, `eval`, `openapi`, `serve`.
+- [ ] `mypy --strict` sur `src/devolu/domain` et `src/devolu/ports` **dès le départ** ; le reste rattrapé lot par lot.
+- [ ] `compose.yaml` — `neo4j:5-community` (7474/7687, plugin APOC), `redis:7-alpine`. Volumes nommés, healthchecks.
+- [ ] `src/devolu/settings.py` — `env_prefix="DEVOLU_"` : `neo4j_uri/user/password`, `redis_dsn`,
+      `llm_api_key: SecretStr`, `llm_model_fast`, `llm_model_strong`, `checkpoint_ttl_seconds: int = 7200`,
+      `env: Literal["dev","ci","prod"]`, `millesime_referentiel: str`.
+- [ ] `src/devolu/api/errors.py` — `class ProblemDetail(BaseModel)` conforme **RFC 9457** +
+      `install_exception_handlers(app)`. Aucun `HTTPException` nu ailleurs.
+- [ ] `src/devolu/observability/logging.py` — `structlog` JSON. **Jamais de valeur de cas dans un log** :
+      un processeur filtre par liste blanche de clés (CDC §1.6 « journalisation sans contenu »).
+- [ ] `src/devolu/main.py` — `create_app()`, `/healthz`, `/readyz` (Neo4j + Redis + millésime chargé).
+- [ ] `docs/adr/ADR-001..011.md` — une page par décision D1..D11 (contexte / décision / conséquences / statut).
+- [ ] `.github/workflows/ci.yml` — jobs `lint`, `test-unit`, `test-integration` (services conteneurisés),
+      `audit`, `openapi` (export + artefact), `eval` (**le jeu de référence en CI est non négociable**, CDC §2.3).
+- [ ] `CLAUDE.md` — conventions figées ici pour que les sessions suivantes ne réinventent rien.
+
+**Tests** : `tests/unit/test_settings.py` (échec propre si variable obligatoire absente) ;
+`tests/unit/test_errors.py` (exception domaine → `application/problem+json` avec le bon `type`) ;
+`tests/security/test_logs_sans_contenu.py` (un log émis avec un montant ne doit pas contenir ce montant).
+**Sortie** : CI verte, `poe up` démarre les 2 services, `/healthz` répond.
+
+---
+
+## L1 — Jeu de référence et harnais d'évaluation · ~1,5 semaine ⚠️ goulot
+
+**Objectif** : construire la mesure **avant** le moteur. C'est la semaine 1 du CDC et son *seul point de
+non-retour* : « si tu n'y arrives pas, tu ne peux pas construire le moteur ».
+
+> ⚠️ **Ce lot est juridique, pas technique.** Le code ci-dessous se fait en deux jours ; les 15 cas
+> demandent une lecture des textes. Voir §7 Q2.
+
+- [ ] **Ficher les articles**, Légifrance en main, en notant pour chacun sa version en vigueur et sa date
+      d'effet : CGI 669, 750 ter, 757 B, 777, 779, 784, 788, 790 G, 990 I ; C. civ. 720→767 et 912→930.
+- [ ] **Trancher les quatre points ouverts** relevés en §1, texte à l'appui, et consigner la réponse dans
+      `docs/adr/` : (a) le rappel consomme-t-il les tranches en plus de l'abattement (art. 784 al. 3) ?
+      (b) quelle masse pour la réserve (art. 922) ? (c) bornes exactes du barème de l'art. 669 en âge
+      **révolu** ? (d) **l'article 788 III bis existe-t-il réellement dans sa version promulguée** — le CDC
+      lui-même signale deux sources contradictoires et impose la vérification (annexe B, note finale).
+- [ ] `eval/schema.py` — `class CasEval(BaseModel)` : `id`, `libelle`, `famille: Literal["socle","regime",
+      "representation","rappel","assurance_vie","demembrement","recomposee","collateral","handicap"]`,
+      `entree: SimulationRequest`, `as_of: date`, `attendu: {devolution, masse_civile, assiette_fiscale,
+      droits_par_heritier, total}`, `sources: list[str]`, `methode_verification: Literal["simulateur",
+      "bofip","calcul_manuel"]`, `echec_attendu_baselines: str`.
+- [ ] `eval/cases/` — **les 15 cas de l'annexe A**, JSON versionné, résultats calculés à la main.
+      Cas 01→05 vérifiés contre deux simulateurs gratuits concordants (oracle de calibration) ;
+      06→15 contre les exemples chiffrés du BOFiP ; les cas 04, 09 et 12 **recalculés deux fois à quelques
+      jours d'intervalle** (méthode imposée au CDC §2.9).
+- [ ] `eval/harness.py` — `def executer(cas, moteur) -> RapportEval`. Métriques du CDC §2.9 : exactitude
+      des droits **au centime**, exactitude des quotes-parts, précision des citations, taux d'affirmations
+      non sourcées, questions d'élicitation inutiles, configurations non gérées correctement signalées.
+      Sortie : un tableau Markdown collable dans le README.
+
+**Tests** : `tests/eval/test_schema.py` — les 15 cas valident le schéma, `id` uniques, **chaque `attendu`
+porte au moins une source**, chaque `entree` est un `SimulationRequest` valide (donc le contrat d'API est
+déjà exercé par le jeu de référence).
+**Sortie** : `poe eval` produit un rapport avec **0 cas résolu** — la ligne de base est posée, et le contrat
+d'entrée de l'API est figé par l'usage avant d'être écrit.
+
+---
+
+## L2 — Noyau de domaine pur : valeurs et graphe familial · ~1 semaine
+
+**Objectif** : les briques pures, testables à 100 %, sans base ni réseau. C'est ici que **D1** se matérialise.
+
+- [ ] `domain/values.py`
+  - `QuotePart = Fraction` (**D4**) + `class RepartitionQuotesParts` : garantit `sum(...) == 1` à la
+    construction, lève `RepartitionIncoherente` sinon. **L'invariant est dans le type, pas dans un test.**
+  - `Argent = Annotated[Decimal, ...]` — `Decimal` partout, jamais `float` ; quantisation pilotée par la
+    règle d'arrondi du référentiel (**D10**), jamais en dur.
+  - `class Periode` — intervalle semi-ouvert `[debut, fin)` ; `contient`, `chevauche`, `intersection`.
+  - `class Bitemporel` — `valid_from`, `valid_to`, `recorded_at` ; `visible_a(as_of, known_as_of) -> bool`.
+    **Toute lecture du référentiel passe par ce prédicat** (**D9**).
+  - `def age_revolu(naissance: date, a: date) -> int` — utilisé par l'art. 669 et par le régime des primes
+    d'assurance-vie (avant / après 70 ans). Un seul endroit, testé aux bornes.
+- [ ] `domain/case/models.py` — `Personne`, `Bien`, `Contrat`, `Prime`, `Donation`, et les arêtes saisies
+      du CDC §2.4. **Pas de champ `alias`** (**D5**) : `ref: str` seulement. `FamilyGraph` immuable
+      (`frozen=True`), avec index pré-calculés (enfants par parent, parents par enfant).
+- [ ] `domain/case/traversals.py` — ⭐ le cœur de **D1** :
+  ```python
+  def souches(g: FamilyGraph, defunt: Ref) -> list[Souche]
+  def representants(g: FamilyGraph, souche: Ref, max_degre: int = 6) -> list[Representant]
+  def degre_parente(g: FamilyGraph, a: Ref, b: Ref) -> int | None
+  def ordre_appele(g: FamilyGraph, defunt: Ref) -> Ordre
+  ```
+  `representants` encode la règle réelle : **on ne représente que si tous les échelons intermédiaires sont
+  éteints** — l'équivalent Python du `ALL(n IN nodes(chemin) WHERE n.vivant = false)` du CDC §2.4.
+- [ ] `domain/expr.py` — `def evaluer(expression: str, contexte: Mapping[str, Any]) -> bool`. **Jamais
+      `eval`** : parcours d'AST sur liste blanche (`Constant`, `Name`, `BoolOp`, `Compare`, `BinOp +-*/`,
+      `UnaryOp`, appels limités à `min|max|age`). Tout le reste lève `ExpressionInterdite`. C'est ce qui
+      évalue les `Condition` du bel-enfant (durée de prise en charge, minorité) et du handicap.
+- [ ] `domain/trace.py` — `LigneCalcul` et `Preuve` **exactement** comme au CDC §2.7. Règle absolue :
+      **une fonction qui produit un montant produit aussi ses lignes** ; la traçabilité n'est pas branchée
+      après coup, elle est dans la signature de retour.
+- [ ] `domain/errors.py` — `DomainError` → `ConfigurationNonGeree`, `ReferentielIncomplet`,
+      `RepartitionIncoherente`, `ExpressionInterdite`, `FaitManquant`.
+- [ ] `ports/clock.py` — `Clock` injecté partout. **Aucun `date.today()` dans `domain/`** (déterminisme).
+
+**Tests**
+- `tests/unit/test_traversals.py` — **hypothesis** : sur tout arbre familial généré, l'ensemble des
+  représentants d'une souche est exactement l'ensemble des descendants vivants dont tous les ascendants
+  intermédiaires sont morts ; jamais de doublon ; jamais un vivant dont le parent est vivant.
+- `tests/unit/test_values.py` — hypothesis : `Fraction` ne perd rien sur 3 souches × 2 enfants ;
+  `age_revolu` exact aux bornes (veille, jour et lendemain d'anniversaire) ; aucun `float` dans le module.
+- `tests/unit/test_expr.py` — refus de `__import__`, `os.system`, attribut, indexation, lambda, walrus.
+- `tests/security/test_pas_de_float.py` — **échoue** si `float(` ou une annotation `float` apparaît dans `domain/`.
+
+**Sortie** : couverture ≥ 95 % sur `domain/` hors résolveurs, `mypy --strict` vert, **zéro dépendance à une base**.
+
+---
+
+## L3 — Référentiel : ontologie, YAML, Neo4j, snapshot · ~1 semaine
+
+**Objectif** : le référentiel du CDC §2.4, interrogeable par date, avec ses citations.
+Critère du CDC semaine 2 : *une requête retourne le barème de l'usufruit pour un usufruitier de 67 ans,
+avec sa citation*.
+
+- [ ] `domain/referentiel/*.py` — modèles Pydantic **calqués sur le CDC §2.4** : `ArticleLoi`, `Regle`,
+      `Abattement`, `Bareme`, `TrancheBareme`, `LienParente`, `Condition`, `RegimeMatrimonial`,
+      `BaremeUsufruit`, `Exoneration`, `Citation`, `RegleArrondi` (**D10**). Tous porteurs de `Bitemporel`.
+- [ ] `referentiel/*.yaml` (**D3**) — saisie assistée par LLM **puis relue ligne à ligne** contre Légifrance.
+      Chaque nœud porte son `url_legifrance` et un extrait littéral. Le fichier est le livrable relisible
+      par un tiers (mitigation R1 du CDC).
+- [ ] `ports/referentiel.py` — `class ReferentielReader(Protocol)` :
+  ```python
+  def abattement(self, lien: LienCode, as_of: date) -> Abattement | None
+  def bareme(self, lien: LienCode, as_of: date) -> Bareme
+  def quotite_usufruit(self, age_usufruitier: int, as_of: date) -> Fraction
+  def reserve(self, nb_enfants: int, as_of: date) -> Fraction
+  def regime(self, code: RegimeCode, as_of: date) -> RegimeMatrimonial
+  def conditions(self, abattement_code: str, as_of: date) -> list[Condition]
+  def regle_arrondi(self, portee: str, as_of: date) -> RegleArrondi
+  def citations(self, article_codes: Sequence[str]) -> list[Citation]
+  def millesime(self) -> str
+  ```
+  **Toute méthode retourne, avec sa valeur, la référence d'article qui la fonde** — sinon la NFR
+  d'explicabilité se joue en aval, et elle se perd.
+- [ ] `adapters/memory/snapshot.py` (**D2**) — `ReferentielSnapshot`, chargé depuis le YAML, immuable,
+      implémentation **de référence** du port. C'est lui qui sert L4→L6 : **le domaine se teste sans Neo4j**.
+- [ ] `adapters/neo4j/driver.py` + `referentiel_repository.py` — seconde implémentation du **même** port,
+      **seul endroit du dépôt autorisé à contenir du Cypher**.
+- [ ] `adapters/neo4j/queries/*.cypher` — requêtes versionnées en fichiers, paramétrées (jamais de f-string).
+- [ ] `scripts/load_referentiel.py` — YAML → Neo4j, contraintes et index, **idempotent** (`MERGE` sur `code`).
+      Le **seul** module du dépôt qui écrit dans Neo4j.
+- [ ] `adapters/neo4j/queries/sous_graphe_preuve.cypher` — depuis un ensemble de `Regle`, remonter
+      `FONDEE_SUR` → `ArticleLoi` → `ATTESTEE_PAR` → `Citation`, au format Cytoscape. **C'est l'usage qui
+      justifie Neo4j** (UC-04), avec la requête inverse ci-dessous.
+- [ ] `adapters/neo4j/queries/impact_article.cypher` — « quelles règles et quels abattements changent si
+      cet article est modifié » : la requête inverse citée au CDC §5 comme réponse au risque R4.
+
+**Tests**
+- `tests/contract/test_ports_equivalents.py` — ⭐ **une suite unique rejouée contre les deux
+  implémentations** (snapshot mémoire et Neo4j via testcontainers) : elles doivent répondre à l'identique.
+  C'est ce qui autorise à ne jamais lancer Neo4j pendant le développement du domaine.
+- `tests/unit/test_bareme_usufruit.py` — **les 9 bornes de l'art. 669** : 20/21, 30/31 … 90/91 ans.
+- `tests/unit/test_bitemporel.py` — deux `as_of` de part et d'autre du 1ᵉʳ janvier 2026 donnent deux
+  abattements différents pour le bel-enfant (si le point (d) de L1 le confirme).
+- `tests/security/test_pas_de_cypher_hors_adapter.py` — **échoue** si `MATCH|MERGE|CREATE` apparaît hors de
+  `adapters/neo4j/` et `scripts/`.
+- `tests/security/test_referentiel_lecture_seule.py` — ⭐ **échoue** si une clause d'écriture Cypher
+  (`CREATE|MERGE|SET|DELETE|REMOVE`) est atteignable depuis l'API. C'est **le** test qui prouve la promesse
+  « rien n'est persisté » (NFR Confidentialité, CDC §1.8).
+
+**Sortie** : `poe load-referentiel` reconstruit le graphe de zéro ; le barème de l'usufruit pour 67 ans
+revient avec sa citation ; les deux implémentations du port sont interchangeables.
+
+---
+
+## L4 — R1, le résolveur de dévolution · ~2 semaines ⭐
+
+**« La partie la plus intéressante intellectuellement »** (CDC semaines 3-4). Aucun LLM ici.
+Signature (le référentiel arrive par le **port**, jamais par une base — **D1/D2**) :
+
+```python
+def resoudre_devolution(
+    case: FamilyGraph, defunt: Ref, as_of: date,
+    option_conjoint: OptionConjoint, ref: ReferentielReader,
+) -> Devolution
+```
+
+- [ ] `r1_devolution.py` — **ordres et degrés** (C. civ. 734 et s.) : descendants ; père et mère +
+      frères, sœurs et leurs descendants ; ascendants ordinaires ; collatéraux ordinaires.
+      **Un ordre exclut les suivants** — encodé une fois, pas répété.
+- [ ] **Représentation** — délégué à `case/traversals.representants` (L2) ; répartition **par souche**,
+      la souche recevant exactement la part qu'aurait eue son auteur (`Fraction`, donc exactement).
+- [ ] **Fente** (C. civ. 746-749) — aux 3ᵉ et 4ᵉ ordres, division par moitié entre ligne paternelle et
+      maternelle. Si une ligne est vide, traiter le cas de la dévolution intégrale à l'autre ligne.
+- [ ] **Droits du conjoint survivant** — art. 757 (enfants **tous** communs : option 1/4 en pleine
+      propriété **ou** 100 % en usufruit — **D7**) ; art. 757 (présence d'un enfant non commun :
+      1/4 en pleine propriété, sans option) ; art. 757-1 (concours avec les père et mère) ;
+      art. 757-2 (conjoint seul). **Hors périmètre, à signaler explicitement** : droit temporaire au
+      logement (art. 763), droit viager (art. 764), attribution préférentielle.
+- [ ] **Réserve et quotité disponible** — art. 913 (1/2, 2/3, 3/4 selon le nombre d'enfants, **les souches
+      comptant pour une tête**) et art. 914-1 (réserve du conjoint d'un quart en l'absence de descendant).
+      Calculées sur la **masse civile de l'art. 922**, produite par R2 — donc R1 retourne la réserve en
+      **fraction**, R2 la convertit en euros (**D6**).
+- [ ] **PACS et concubinage** — le partenaire pacsé n'est **pas héritier** (il est seulement exonéré
+      fiscalement) : piège classique, à encoder et à tester explicitement.
+- [ ] `configurations_non_gerees: list[ConfigurationNonGeree]` — chaque cas non couvert (testament,
+      renonciation, indignité, adoption plénière vs simple, représentation en ligne collatérale…) est
+      **remonté nommément**. NFR « aveu d'ignorance » : jamais d'approximation silencieuse.
+- [ ] Arêtes dérivées `REPRESENTE` et `HERITE_DE` matérialisées **dans l'objet de sortie** (pas en base) et
+      exposées au front pour le dessin de l'arbre.
+
+**Tests**
+- `tests/unit/test_r1_representation.py` — cas 03 (une souche) et **cas 04** (représentation à deux
+  niveaux, le cas de démonstration du CDC).
+- `tests/unit/test_r1_conjoint.py` — cas 11 : le **seul** changement est la présence d'un enfant d'un
+  premier lit, et l'option disparaît.
+- `tests/unit/test_r1_invariants.py` — **hypothesis**, les invariants du CDC semaines 3-4 :
+  `sum(quotes_parts) == Fraction(1)` **exactement** sur tout arbre généré ; une souche reçoit exactement la
+  part de son auteur ; `reserve + quotite_disponible == 1` ; un ordre non vide annule les suivants.
+- `tests/unit/test_r1_determinisme.py` — deux exécutions sur la même entrée produisent des objets égaux,
+  y compris l'ordre des listes (tri stable par `ref`).
+
+**Sortie (critère du CDC)** : la dévolution est exacte sur les 15 cas ; le notebook de démonstration
+« famille recomposée à trois souches » produit le chemin de dévolution (artefact de fin de semaine 4).
+
+---
+
+## L5 — R2 liquidation et R3 fiscalité · ~2 semaines ⭐⭐ jalon décisif
+
+**C'est le lot qui valide la thèse technique du projet** (CDC semaine 6 : *les 15 cas au centime, sans
+aucun LLM dans le chemin*). En dessous de 15/15, ne pas passer à L6 : le problème est dans les données.
+
+### 5a — R2, liquidation
+
+```python
+def liquider(case, devolution, as_of, ref) -> Liquidation
+    # -> MasseCivile (art. 922) + AssietteFiscale (art. 784) — D6
+```
+
+- [ ] **Liquidation du régime matrimonial** — communauté réduite aux acquêts (la moitié des acquêts
+      **sort** de la succession) et séparation de biens. Le `quote_part_commune` vient du référentiel,
+      pas du code. *C'est l'étape que « beaucoup de simulateurs gratuits sautent », CDC §Assiette.*
+- [ ] **Actif net** — actif brut moins passif, avec la ligne de calcul correspondante.
+- [ ] **Démembrement** — barème de l'art. 669 appliqué selon l'**âge révolu** de l'usufruitier à la date de
+      la transmission ; `age_revolu` de L2 ; la quotité est une `Fraction` issue du référentiel.
+- [ ] **Sortie de l'assurance-vie de la masse civile** — hors succession : ni réserve, ni masse
+      partageable ; elle suit sa propre chaîne en R3.
+- [ ] **Masse civile de l'art. 922** — actif net **+ réunion fictive des donations rapportables**, valeur
+      au décès → c'est **elle** qui porte réserve et quotité disponible (**D6**).
+- [ ] Biens exonérés isolés (`Exoneration` du référentiel), chacun avec son article.
+
+### 5b — R3, fiscalité
+
+```python
+def calculer_droits(liquidation, devolution, donations, as_of, ref) -> Fiscalite
+```
+
+- [ ] **Lien de parenté et abattement** — évaluation des `Condition` par `expr.evaluer` (L2) : c'est ici
+      que se traite le **bel-enfant** (art. 788 III bis, durée de prise en charge) et le **handicap**
+      (art. 779 II, **cumulable** avec l'abattement en ligne directe — cas 15).
+- [ ] **Rappel fiscal des quinze ans** (art. 784) — fenêtre glissante **par donation** (cas 07), et
+      décrément de l'abattement **plus, si L1 le confirme, reconstitution des tranches consommées**
+      (§1.4). Le sens de la borne (15 ans **révolus**) est fixé en L1 et testé aux cas 05 / 06.
+- [ ] **Barème progressif** tranche par tranche, **chaque tranche produisant sa `LigneCalcul`**
+      (`detail: "20 % de 32 000 € (tranche 15 932 – 552 324)"`, CDC §2.7).
+- [ ] **Exonérations totales** — conjoint survivant et partenaire de PACS (art. 796-0 bis), traitées comme
+      une ligne sourcée et non comme un cas particulier codé en dur.
+- [ ] **Assurance-vie, les deux régimes** — éclatement des `Prime` selon l'âge du souscripteur au
+      **versement** : art. 990 I (abattement de 152 500 € **par bénéficiaire**, sur capital) et art. 757 B
+      (abattement global de 30 500 € **réparti au prorata**, sur les primes seules, gains exonérés).
+      Un même contrat relève des deux (cas 09, le cas de démonstration). **Signaler et ne pas calculer**
+      les régimes antérieurs (contrats d'avant le 20/11/1991, primes d'avant le 13/10/1998).
+- [ ] **Arrondi** appliqué en un seul point, selon `regle_arrondi` du référentiel (**D10**).
+- [ ] `avertissements: list[str]` par héritier, et `configurations_non_gerees` propagées depuis R1.
+
+**Tests**
+- `tests/eval/test_golden_set.py` — ⭐ **les 15 cas au centime**, exécutés sur le `ReferentielSnapshot`,
+  **sans aucun appel réseau** (un `conftest` interdit les sockets pendant ce test).
+- `tests/unit/test_r3_invariants.py` — hypothesis : `sum(droits_par_heritier) == total` ; un abattement
+  n'est jamais négatif ; les droits croissent (jamais ne décroissent) avec le montant rappelé ; la somme
+  des lignes d'un héritier reconstitue son montant.
+- `tests/unit/test_assurance_vie.py` — un contrat alimenté avant **et** après 70 ans se scinde exactement
+  entre 990 I et 757 B ; l'abattement de 30 500 € se répartit au prorata sur trois bénéficiaires.
+- `tests/unit/test_tracabilite.py` — ⭐ **toute** `LigneCalcul` produite par les 15 cas porte un `article`
+  **et** une `article_version` résolus dans le référentiel. Zéro exception (NFR Explicabilité).
+
+**Sortie non négociable** : `poe eval` = **15/15 au centime, zéro LLM dans le chemin**.
+C'est l'artefact de fin de semaine 6 du CDC et la validation de la thèse.
+
+---
+
+## L6 — R4 scénarios et API FastAPI · ~1,5 semaine
+
+**Critère du CDC semaine 7** : `POST /v1/simulation` retourne un résultat complet et sourcé en **< 1,5 s**.
+
+### 6a — R4, explorateur de scénarios (pur Python, déterministe)
+
+- [ ] `r4_scenarios.py` — génération de variantes **bornée et déclarée** : donation immédiate (montants
+      pris aux **seuils utiles** — abattement résiduel, bornes de tranches — et non par balayage continu),
+      donation en nue-propriété, réallocation de clause bénéficiaire, changement de régime matrimonial.
+      Chaque variante relance R1→R3 sur une copie du `FamilyGraph`. **Le budget de variantes est un
+      paramètre, pas une heuristique** (déterminisme).
+- [ ] `Scenario { libelle, delta_droits: Argent, contreparties: list[str], lignes: list[LigneCalcul] }` —
+      **aucun champ `recommande`, aucun tri « meilleur »** : le produit compare, l'utilisateur décide
+      (CDC §1.7, positionnement juridique). Les `contreparties` (irrévocabilité, perte de disponibilité)
+      sont des constats attachés au **type** de scénario, dans le référentiel, pas une sortie de LLM.
+
+### 6b — API
+
+Toutes les routes sont **sans état** : le corps contient le cas complet (CDC §2.7).
+
+- [ ] `api/schemas/` — `SimulationRequest` (**sans `alias` — D5**, validation refusant tout champ
+      inconnu : `model_config = {"extra": "forbid"}`), `Devolution`, `Liquidation`, `Fiscalite`,
+      `DroitsHeritier`, `LigneCalcul`, `Scenario`, `ProblemDetail`. `DroitsHeritier` et `LigneCalcul`
+      **exactement** comme au CDC §2.7.
+- [ ] Routes de calcul : `POST /v1/devolution`, `/v1/liquidation`, `/v1/droits`, `/v1/simulation`,
+      `/v1/scenarios`.
+- [ ] Routes publiques du référentiel (UC-08, indexables, sans inscription) :
+      `GET /v1/referentiel/regles`, `/abattements?as_of=`, `/baremes/{code}?as_of=`, `/articles/{code}`.
+      `Cache-Control` long : le référentiel ne change qu'au chargement.
+- [ ] `GET /v1/explications/{id}` et `/graphe` — **écart proposé** : l'explication et le sous-graphe de
+      preuve sont retournés **en ligne** dans la réponse de simulation (ils sont petits, et cela supprime
+      l'état serveur). Les routes `/{id}` restent disponibles, adossées à Redis avec un TTL court et un
+      identifiant opaque, uniquement pour le partage d'un lien.
+- [ ] `millesime` et bloc `mentions_legales` (outil informatif, résultats non opposables, validation
+      professionnelle nécessaire) **dans chaque réponse de calcul** — pour que le front ne puisse pas les
+      omettre (CDC §1.7 et NFR Fraîcheur).
+- [ ] `api/deps.py` — `get_referentiel()` (snapshot en mémoire), `get_clock()`.
+- [ ] `poe openapi` — export `openapi.json`, publié en artefact CI, consommé par le front (**D11**).
+
+**Tests**
+- `tests/integration/test_simulation_endpoint.py` — réponse complète et sourcée, **< 1,5 s** (mesure p95
+  sur les 15 cas, pas sur un seul).
+- `tests/contract/test_openapi_stable.py` — diff du schéma : toute rupture doit être intentionnelle.
+- `tests/security/test_aucune_donnee_nominative.py` — ⭐ un `SimulationRequest` contenant `alias` ou
+  `prenom` est **rejeté en 422**. C'est le test exigé au CDC §1.6, rendu trivial par **D5**.
+- `tests/security/test_aucune_ecriture.py` — après une simulation complète, `MATCH (n) RETURN count(n)`
+  dans Neo4j est **inchangé**, et Redis ne contient aucune clé hors checkpoints de conversation.
+
+---
+
+## L7 — LangGraph : élicitation, agent adverse, rédaction, citation · ~2 semaines
+
+**Critère du CDC semaine 8** : l'agent adverse détecte une donation oubliée et relance une question pertinente.
+
+- [ ] `agents/state.py` — `SimulationState` **tel quel** (CDC §2.6).
+- [ ] `agents/graph.py` — la machine à états du CDC §2.6, **les solveurs en nœuds déterministes** :
+      `elicitor → devolution → liquidation → fiscal → adversary → optimizer → redactor → citator`,
+      avec les deux boucles (`adversary → elicitor`, `citator → redactor`) et un **compteur d'itérations
+      borné** (max 2 sur chaque boucle) pour garantir la terminaison.
+- [ ] `nodes/elicitor.py` (**D8**) — les `MissingFact` sont **produits par les solveurs eux-mêmes** : un
+      solveur qui a besoin d'un fait absent l'enregistre avec la règle qui le réclame. L'`interrupt()`
+      LangGraph suspend le graphe ; le LLM ne fait que **formuler la question** à partir du `MissingFact`.
+- [ ] `nodes/adversary.py` (**D8**) — **détection déterministe** : aucune `Donation` déclarée, aucun
+      `Contrat` d'assurance-vie, régime matrimonial absent, personne `vivant=false` sans descendance
+      renseignée, usufruitier sans âge. Le LLM ne rédige que la relance (« êtes-vous sûr qu'il n'y a eu
+      aucune donation depuis 2011 ? »). *Écart assumé vs CDC §2.6, qui marque cet agent « LLM : Oui ».*
+- [ ] `nodes/redactor.py` — rédige **à partir des `LigneCalcul` uniquement**, jamais du cas.
+- [ ] `nodes/citator.py` — déterministe : **tout nombre présent dans le texte rédigé doit apparaître dans
+      les `LigneCalcul`**, et toute affirmation doit pointer un nœud `Citation`. Sinon la phrase est
+      supprimée. Le taux d'affirmations non sourcées est alors **0 % par construction**, pas par mesure.
+- [ ] `adapters/redis/checkpoints.py` — checkpointer Redis, `session_id` anonyme (uuid4), **TTL 2 h** posé
+      à l'écriture, purge automatique. Vérifié par test.
+- [ ] `POST /v1/conversation` en **SSE** ; `POST /v1/conversation/{sid}/repondre` pour la reprise après
+      `interrupt()`.
+- [ ] `adapters/llm/router.py` — LiteLLM, deux alias `fast` / `strong` ; changer de fournisseur = une ligne
+      d'`.env`. Cache persistant par `sha256(modèle + prompt)` pour la reproductibilité et la CI hors ligne.
+- [ ] `adapters/llm/guards.py` — garde-fou : refus d'émission si le prompt contient autre chose que des
+      `ref`, des montants et des codes d'article. Redondant avec **D5**, et c'est voulu.
+- [ ] Langfuse + OpenTelemetry branchés, **traces sans contenu de cas**.
+
+**Tests**
+- `tests/unit/test_elicitor_utile.py` — ⭐ **la NFR « aucune question inutile », rendue testable** : pour
+  chaque question émise, rejouer le calcul avec deux valeurs plausibles du fait manquant ; si le total des
+  droits est identique, le test **échoue**. C'est la preuve que la question change un montant.
+- `tests/integration/test_adversary.py` — sur le cas 05 privé de sa donation, l'adverse relance ; avec la
+  donation, il ne relance pas (zéro faux positif).
+- `tests/unit/test_citator.py` — une phrase contenant un nombre absent des `LigneCalcul` est supprimée.
+- `tests/security/test_prompts_anonymes.py` — corpus de prompts réels : aucun ne contient autre chose que
+  des `ref`.
+- `tests/integration/test_interrupt_resume.py` — élicitation puis reprise sans perte d'état ; la clé Redis
+  porte bien un TTL ≤ 7200 s.
+
+---
+
+## L8 — Le comparatif, durcissement, mise en ligne · ~1,5 semaine
+
+**« Le livrable le plus important du projet pour un recruteur »** (CDC §2.9).
+
+- [ ] `eval/baselines/llm_seul.py` — les 15 cas posés en langage naturel à un LLM, sans référentiel.
+- [ ] `eval/baselines/rag_vectoriel.py` — RAG vectoriel naïf sur **le même corpus** (embeddings + top-k,
+      sans graphe). Pari du CDC à vérifier : il échoue sur la représentation, le rappel fiscal et
+      l'éclatement de l'assurance-vie.
+- [ ] Relevé manuel des **deux simulateurs gratuits** sur les 15 cas, avec captures datées.
+- [ ] `eval/rapport.py` — le tableau comparatif 4 colonnes (Dévolu / LLM seul / RAG vectoriel /
+      simulateurs), **en tête du README**, avec la mention de ce que chaque baseline rate *sans le signaler*.
+- [ ] Mesure p95 de `/v1/simulation` sur les 15 cas, publiée.
+- [ ] `Dockerfile` multi-stage non-root ; déploiement (cible à trancher, §7 Q1) ; `/healthz` exposant le
+      **millésime** du référentiel.
+- [ ] CGU minimales et mentions obligatoires servies par l'API.
+- [ ] `pip-audit` + Dependabot + scan d'image en CI.
+- [ ] README : le comparatif en tête, le schéma d'architecture, la thèse en trois paragraphes — **et la
+      phrase sur R4 assumée** : *les agents servent l'interface conversationnelle et l'agent adverse, pas
+      le calcul* (CDC §5, « le dire est plus impressionnant que le cacher »).
+
+---
+
+## 4. Ordre de dépendance
+
+```
+L0 ──┬── L1 (jeu de référence — juridique, à démarrer en parallèle dès le jour 1)
+     └── L2 ── L3 ── L4 ⭐ ── L5 ⭐⭐ ── L6 ── L7 ── L8
+```
+
+`L1` avance en parallèle de `L0`–`L3` : c'est de la lecture de textes, pas du code.
+**`L5` est le point de non-retour** : 15/15 au centime sans LLM, ou le reste n'est que du vernis.
+
+Pour le POC, la même chaîne se lit ainsi — Neo4j est déplacé après les résolveurs (décision **Q4**) :
+
+```
+P0 ──┬── P1 (les 9 cas — juridique, dès le jour 1, en parallèle)
+     └── P2 ── P3 ── P4 ⭐ ── P5 ── P6
+```
+
+**`P4` est le point de non-retour du POC** : 9/9 au centime sans LLM.
+
+---
+
+## 5. Points de rupture connus
+
+| Rupture | Lot | Traitement |
+|---|---|---|
+| `apoc.graph.fromData` ne permet pas `MATCH` sur chemin variable | L2 | **D1** : traversée en Python pur. La promesse « rien n'est persisté » en sort renforcée, pas affaiblie. |
+| Aller-retour Neo4j incompatible avec < 1,5 s p95 et avec R4 | L3/L6 | **D2** : snapshot immuable en mémoire, Neo4j hors chemin chaud. |
+| Masse civile (art. 922) ≠ assiette fiscale (art. 784), confondues au CDC | L5 | **D6** : deux objets distincts produits par R2. |
+| Le rappel fiscal consomme peut-être aussi les tranches (art. 784 al. 3) | L1 → L5 | **À trancher en L1, texte en main.** Impacte directement les cas 05 et 07. |
+| Option du conjoint (art. 757) non décidable par le moteur | L4 | **D7** : entrée explicite, sinon les deux branches sont retournées. |
+| Le checkpoint Redis contiendrait les prénoms | L0/L7 | **D5** : les prénoms ne quittent pas le navigateur ; l'API refuse le champ. |
+| `GET /v1/explications/{id}` recrée de l'état serveur | L6 | Explication **en ligne** dans la réponse par défaut ; Redis à TTL court seulement pour le partage. |
+| `POST /v1/export/pdf` (UC-07) | — | **Hors périmètre portfolio** (extension SaaS, CDC §1.5). Non implémenté. |
+| `make` inexistant sur Windows | L0 | `poethepoet`. |
+
+---
+
+## 6. Écarts assumés par rapport au cahier des charges
+
+1. **Graphe familial en Python, pas dans Neo4j** (D1) — correction d'un blocage technique, pas un repli.
+2. **Référentiel en snapshot mémoire** (D2) — Neo4j reste l'autorité et la surface d'exploration.
+3. **Détection déterministe pour l'agent adverse** (D8), au lieu du « LLM : Oui » du CDC §2.6.
+4. **Prénoms jamais transmis** (D5) — renforcement de la promesse §1.6, au prix d'un champ d'API en moins.
+5. **Explication renvoyée en ligne** plutôt que stockée sous un identifiant.
+6. **UC-07 (export PDF) non traité** — conforme au périmètre portfolio du CDC §1.5.
+
+---
+
+## 7. Les six questions ouvertes, et la décision retenue pour chacune
+
+Elles sont tranchées ici. Chaque décision est réversible au prix indiqué ; aucune n'attend de réponse.
+
+### Q1 · Budget d'infrastructure — *tranché par toi*
+
+**Question** : les 45-60 €/mois du CDC (Cloud Run + VM GCE + Vertex AI), ou 0 € ?
+**Décision : 0 €, sans GCP.** Neo4j Community et Redis en conteneurs locaux, Gemini par clé Google AI
+Studio gratuite via LiteLLM, CI GitHub Actions, secrets en `.env`. Détail complet en **§0 bis**.
+*Coût d'un retour en arrière : faible — le `Dockerfile` et `pydantic-settings` rendent la bascule
+vers un hébergement payant purement configurationnelle.*
+
+### Q2 · Qui produit les cas de référence ?
+
+**Question** : le jeu de référence est le point de non-retour du projet, et c'est du travail juridique.
+**Décision : je produis tout, tu vérifies l'échantillon le moins coûteux.** Concrètement :
+- le jeu du POC passe de 15 à **9 cas** (§0 ter), ce qui divise par deux l'effort de vérification ;
+- pour chacun, je rédige le **calcul complet article par article** dans `eval/cases/<id>.md`, à côté du
+  JSON — la feuille de calcul est versionnée au même titre que le résultat attendu ;
+- **aucun cas n'entre dans `cases/` sans cette feuille** ; un cas dont je ne suis pas certain est marqué
+  `statut: a_verifier` et **ne compte pas** dans le score de `poe eval` tant qu'il n'est pas confirmé ;
+- ta part se limite aux cas `01`, `02` et `03` passés dans deux simulateurs gratuits en ligne : c'est
+  l'oracle de calibration du CDC §2.9, et cela prend une trentaine de minutes.
+*Coût d'un retour en arrière : nul, c'est une méthode de travail.*
+
+### Q3 · Le millésime, et l'article 788 III bis
+
+**Question** : le CDC signale lui-même que deux sources se contredisent sur l'abattement des beaux-enfants,
+et sa note finale impose de tout revérifier sur Légifrance.
+**Décision : un millésime unique `2026-09-15`** pour tout le POC, inscrit dans `referentiel/` et renvoyé
+dans chaque réponse d'API. **Aucun montant du CDC n'est repris tel quel** : chaque abattement, chaque
+tranche et chaque date d'effet est revérifié sur le texte promulgué en P1. Pour l'art. 788 III bis
+précisément : s'il se confirme, il entre au référentiel avec sa citation et le cas `12` est calculé ;
+s'il ne se confirme pas, **le cas `12` devient une `configuration_non_geree`** — le produit avoue son
+ignorance au lieu de trancher, ce qui est exactement sa promesse. Dans les deux cas, la contradiction entre
+les deux sources est documentée dans le README : c'est l'argument d'ouverture du projet.
+*Coût d'un retour en arrière : nul — c'est une donnée YAML, jamais du code.*
+
+### Q4 · Neo4j est-il encore justifié après D1 et D2 ?
+
+**Question** : le graphe familial part en Python (D1), le référentiel part en mémoire (D2) — il reste
+~60 articles dans Neo4j, hors du chemin de calcul.
+**Décision : on le garde, et on l'assume** — mais **il arrive en P5, après les résolveurs**, pas avant.
+Trois usages réels le justifient, tous côté référentiel : le **sous-graphe de preuve** (UC-04, l'écran
+signature du produit), la **requête inverse** « quelles règles changent si cet article est modifié », et
+l'**explorateur public** (UC-08, après le POC). Le mettre après P4 fait gagner une semaine de délai
+jusqu'au premier résultat démontrable, sans rien coûter : le port `ReferentielReader` a déjà deux
+implémentations prévues, et c'est la même suite de tests qui les valide.
+*Coût d'un retour en arrière : faible et borné à `adapters/neo4j/` — c'est précisément pourquoi le port
+existe.*
+
+### Q5 · Les prénoms ne quittent-ils jamais le navigateur (D5) ?
+
+**Question** : cela impose au front de tenir la table `ref → prénom` et de ne jamais l'envoyer.
+**Décision : oui, adopté, et c'est maintenant un choix de sécurité et pas seulement de confidentialité.**
+Avec le palier Gemini gratuit — dont les contenus soumis peuvent être réutilisés — c'est ce qui rend
+l'usage sain : un prompt ne contient que des `ref`, des montants et des codes d'article. La promesse
+« aucune donnée dans les prompts » du CDC §1.6 devient vraie par construction, et le test exigé se réduit
+à une validation de schéma (`extra="forbid"`, champ `alias` absent).
+*Engageant : c'est le contrat d'API, à figer avant la première ligne du front.*
+
+### Q6 · Dans quel ordre livrer ?
+
+**Question** : moteur d'abord, ou API debout tôt sur un moteur incomplet ?
+**Décision : moteur d'abord — `P0 → P4`.** Le premier jalon démontrable est un notebook plus le rapport
+`poe eval` à **9/9 au centime, sans aucun LLM** ; l'API et Neo4j suivent en P5. Motif : c'est la thèse du
+projet, et une API branchée sur un moteur faux ne démontre rien. Contrepartie acceptée : rien n'est
+visible dans un navigateur avant la fin de P5.
+*Réversible, mais le faire dans l'autre sens coûterait une réécriture des schémas d'API.*
+
+---
+
+## 8. Estimation
+
+### POC — la cible immédiate
+
+| Phase | Durée (~13 h/semaine) |
+|---|---|
+| P0 socle 0 € | 3 j |
+| P1 les 9 cas de référence ⚠️ | 1 sem. |
+| P2 noyau de domaine | 1 sem. |
+| P3 référentiel YAML + snapshot | 3 j |
+| **P4 R1 + R2 + R3 ⭐** | **2 sem.** |
+| P5 API + Neo4j + sous-graphe de preuve | 1 sem. |
+| P6 LangGraph minimal + comparatif | 1,5 sem. |
+| **Total POC** | **~6 semaines** |
+
+Jalons visibles : **fin P2** un notebook résout une famille à trois souches ; **fin P4** les 9 cas au
+centime sans LLM — c'est le moment où la thèse est validée ; **fin P5** une URL locale qui répond ;
+**fin P6** le tableau comparatif, qui est le livrable le plus important du projet pour un recruteur.
+
+### Le reste, après le POC
+
+| Lot restant | Durée |
+|---|---|
+| L1 compléments (cas 07, 11, 13, 14, 15) | 0,5 sem. |
+| L4 compléments (ordres 2 à 4, fente) | 1 sem. |
+| L6 R4 scénarios (UC-05) + explorateur public (UC-08) | 1 sem. |
+| L7 compléments (optimizer, rédacteur, SSE, Langfuse) | 1 sem. |
+| L8 durcissement et mise en ligne | 1 sem. |
+| **Total pour rejoindre le périmètre portfolio complet** | **~4,5 semaines** |
+
+Soit **~10,5 semaines** de backend au total, contre 8 à la roadmap du CDC. L'écart tient à deux endroits,
+et il est assumé : P1 est de la lecture juridique et non du code, et le couple rappel fiscal /
+assurance-vie vaut à lui seul les deux semaines de P4. **Ne jamais rogner sur P1 ni sur P4** : ce sont les
+deux phases qui portent la valeur du projet.
