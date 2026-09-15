@@ -93,7 +93,7 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 | **P1** ✅ | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. — **fait** |
 | **P2** ✅ | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. — **fait** |
 | **P3** ✅ | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j — **fait** |
-| **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. |
+| **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. — **R1 fait (2026-09-15) ; R2/R3 à suivre** |
 | **P5** | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. |
 | **P6** | LangGraph minimal (élicitation, adverse, citateur) sur Gemini gratuit + comparatif des baselines | L7 réduit + L8 (comparatif) | 1,5 sem. |
 
@@ -547,10 +547,10 @@ un futur résolveur n'avait aucun moyen de le citer via le port. Corrigé, sur l
 
 ---
 
-## L4 — R1, le résolveur de dévolution · ~2 semaines ⭐
+## L4 — R1, le résolveur de dévolution · ~2 semaines ⭐ — ✅ FAIT (phase P4, 2026-09-15)
 
 **« La partie la plus intéressante intellectuellement »** (CDC semaines 3-4). Aucun LLM ici.
-Signature (le référentiel arrive par le **port**, jamais par une base — **D1/D2**) :
+Signature effectivement implémentée, conforme au plan :
 
 ```python
 def resoudre_devolution(
@@ -559,43 +559,61 @@ def resoudre_devolution(
 ) -> Devolution
 ```
 
-- [ ] `r1_devolution.py` — **ordres et degrés** (C. civ. 734 et s.) : descendants ; père et mère +
-      frères, sœurs et leurs descendants ; ascendants ordinaires ; collatéraux ordinaires.
-      **Un ordre exclut les suivants** — encodé une fois, pas répété.
-- [ ] **Représentation** — délégué à `case/traversals.representants` (L2) ; répartition **par souche**,
-      la souche recevant exactement la part qu'aurait eue son auteur (`Fraction`, donc exactement).
-- [ ] **Fente** (C. civ. 746-749) — aux 3ᵉ et 4ᵉ ordres, division par moitié entre ligne paternelle et
-      maternelle. Si une ligne est vide, traiter le cas de la dévolution intégrale à l'autre ligne.
-- [ ] **Droits du conjoint survivant** — art. 757 (enfants **tous** communs : option 1/4 en pleine
-      propriété **ou** 100 % en usufruit — **D7**) ; art. 757 (présence d'un enfant non commun :
-      1/4 en pleine propriété, sans option) ; art. 757-1 (concours avec les père et mère) ;
-      art. 757-2 (conjoint seul). **Hors périmètre, à signaler explicitement** : droit temporaire au
-      logement (art. 763), droit viager (art. 764), attribution préférentielle.
-- [ ] **Réserve et quotité disponible** — art. 913 (1/2, 2/3, 3/4 selon le nombre d'enfants, **les souches
-      comptant pour une tête**) et art. 914-1 (réserve du conjoint d'un quart en l'absence de descendant).
-      Calculées sur la **masse civile de l'art. 922**, produite par R2 — donc R1 retourne la réserve en
-      **fraction**, R2 la convertit en euros (**D6**).
-- [ ] **PACS et concubinage** — le partenaire pacsé n'est **pas héritier** (il est seulement exonéré
-      fiscalement) : piège classique, à encoder et à tester explicitement.
-- [ ] `configurations_non_gerees: list[ConfigurationNonGeree]` — chaque cas non couvert (testament,
-      renonciation, indignité, adoption plénière vs simple, représentation en ligne collatérale…) est
-      **remonté nommément**. NFR « aveu d'ignorance » : jamais d'approximation silencieuse.
-- [ ] Arêtes dérivées `REPRESENTE` et `HERITE_DE` matérialisées **dans l'objet de sortie** (pas en base) et
-      exposées au front pour le dessin de l'arbre.
+> **Écart assumé (§0 ter)** : seul l'ordre des descendants (C. civ. art. 734, 1°) est résolu — pas
+> de père/mère, collatéraux privilégiés, ascendants ni collatéraux ordinaires, et donc pas de fente
+> (art. 746-749). Un défunt sans descendant lève `ConfigurationNonGeree`. Art. 757-1 (concours avec
+> les père et mère) et art. 757-2 (conjoint seul) hors périmètre pour la même raison — aucun des 9
+> cas ne les exerce.
 
-**Tests**
-- `tests/unit/test_r1_representation.py` — cas 03 (une souche) et **cas 04** (représentation à deux
-  niveaux, le cas de démonstration du CDC).
-- `tests/unit/test_r1_conjoint.py` — cas 11 : le **seul** changement est la présence d'un enfant d'un
-  premier lit, et l'option disparaît.
-- `tests/unit/test_r1_invariants.py` — **hypothesis**, les invariants du CDC semaines 3-4 :
-  `sum(quotes_parts) == Fraction(1)` **exactement** sur tout arbre généré ; une souche reçoit exactement la
-  part de son auteur ; `reserve + quotite_disponible == 1` ; un ordre non vide annule les suivants.
-- `tests/unit/test_r1_determinisme.py` — deux exécutions sur la même entrée produisent des objets égaux,
-  y compris l'ordre des listes (tri stable par `ref`).
+- [x] `r1_devolution.py` — ordre des descendants (C. civ. art. 734, 1°), un seul ordre résolu.
+- [x] **Représentation** — délégué à `case/traversals.representants` (L2), sans dupliquer la
+      logique de parcours. Répartition par souche, en `Fraction` exacte (D4).
+- [ ] Fente — hors périmètre (voir écart ci-dessus).
+- [x] **Droits du conjoint survivant** (art. 757) — quart en pleine propriété si un seul enfant
+      n'est pas commun (pas d'option) ; option quart_pp/usufruit_total si tous les enfants sont
+      communs, y compris la branche `non_exercee` de la décision D7 qui retourne **les deux
+      variantes** chiffrées plutôt que d'en deviner une. **Extension non prévue au plan initial**,
+      nécessaire pour représenter correctement l'usufruit_total : `HeritierDevolution.demembrement`
+      (`"aucun"`/`"nue_propriete"`/`"usufruit_total"`) — sans ce champ, un `quote_part` de `1` pour
+      le conjoint et des `quote_part` sommant à `1` pour les enfants en nue-propriété auraient
+      semblé se contredire (`somme != 1`) alors que les deux couches (usufruit, capital) sont
+      simplement de nature différente.
+- [x] **Réserve et quotité disponible** — art. 913, les souches comptant pour une tête (art. 913-1) ;
+      retournées en `Fraction`, pas en euros (D6, R2/R3 les convertiront). Art. 914-1 (réserve du
+      conjoint sans descendant) hors périmètre (aucune souche → `ConfigurationNonGeree` avant d'
+      atteindre ce cas).
+- [x] **PACS** — `LienPacs` **ajouté à `domain/case/models.py`** (absent de P2, qui n'en avait pas
+      besoin) : `FamilyGraph.partenaire_pacs_de()`. R1 vérifie explicitement sa présence et
+      l'exclut de la dévolution, avec un message nommé dans `configurations_non_gerees` — testé.
+- [x] `configurations_non_gerees: tuple[str, ...]` — messages nommés (PACS ; absence de tout
+      descendant, via l'exception `ConfigurationNonGeree`).
+- [ ] Arêtes `REPRESENTE`/`HERITE_DE` matérialisées comme arêtes de graphe dédiées — **reporté** :
+      `HeritierDevolution.souche`/`.represente` portent déjà cette information, la matérialisation
+      en arêtes distinctes attend l'API (P5+) qui en a réellement besoin pour le dessin de l'arbre.
 
-**Sortie (critère du CDC)** : la dévolution est exacte sur les 15 cas ; le notebook de démonstration
-« famille recomposée à trois souches » produit le chemin de dévolution (artefact de fin de semaine 4).
+**Tests (25 nouveaux, tous verts)**
+- `tests/unit/test_r1_representation.py` — cas 03 et 04, plus la vérification que la réserve compte
+  les souches (têtes), pas les représentants individuels.
+- `tests/unit/test_r1_conjoint.py` — **écart assumé** : le cas 11 du plan (famille recomposée) est
+  hors périmètre POC ; rejoué directement sur `FamilyGraph` avec le même principe (un seul enfant
+  non commun fait disparaître l'option). Couvre aussi `usufruit_total`, `non_exercee` (deux
+  variantes), le conjoint prédécédé, et le piège PACS.
+- `tests/unit/test_r1_invariants.py` — hypothesis (300 exemples × 3 propriétés + 200 × 1) :
+  `sum(quotes_parts) == Fraction(1)` exactement, `reserve + quotite_disponible == 1`, une souche
+  reçoit exactement la part de son auteur, aucun doublon.
+- `tests/unit/test_r1_determinisme.py` — deux exécutions identiques ; deux instances de référentiel
+  distinctes ; **l'ordre d'écriture des liens dans le cas source ne change pas le résultat**.
+- `tests/unit/test_r1_golden.py` — **ajouté, non prévu nommément au plan** : les 7 cas du jeu de
+  référence qui ont une dévolution civile directe (01, 02, 03, 04, 05, 06, 10) rejoués contre R1 et
+  comparés aux `quotes_parts` de P1, cas par cas — la vérification la plus directe du critère de
+  sortie.
+- `tests/helpers_golden.py` — utilitaire partagé (pas un fichier de tests) : convertit un
+  `EntreeCas` (P1) en `FamilyGraph` (P2), pour que tous les tests golden-set des résolveurs (R1 ici,
+  R2/R3 plus tard) le réutilisent sans dupliquer la conversion.
+
+**Sortie (critère du CDC)** : **les 7 cas comparables du jeu de référence donnent des quotes-parts
+exactes** (les 2 restants, 09 et 12, ne testent pas la dévolution civile directe). `poe check` vert
+(185 tests), couverture `domain/` toujours 100 %.
 
 ---
 

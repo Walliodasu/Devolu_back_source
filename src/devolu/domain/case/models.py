@@ -45,6 +45,17 @@ class LienConjoint:
 
 
 @dataclass(frozen=True, slots=True)
+class LienPacs:
+    """Un partenariat civil de solidarité (PACS). Distinct de `LienConjoint` : le partenaire de
+    PACS est totalement exonéré de droits de succession (CGI art. 796-0 bis) mais **n'est pas
+    héritier ab intestat** — piège classique que `domain.resolvers.r1_devolution` doit
+    explicitement ne jamais confondre avec `LienConjoint` (voir .claude/TODO.md, L4)."""
+
+    partenaire_a: Ref
+    partenaire_b: Ref
+
+
+@dataclass(frozen=True, slots=True)
 class Demembrement:
     role_defunt: RoleDemembrement
     # L'autre partie du démembrement, si ce n'est pas le défunt lui-même : un tiers usufruitier
@@ -102,6 +113,7 @@ class FamilyGraph:
     personnes: Mapping[Ref, Personne]
     liens_enfant: tuple[LienEnfant, ...] = ()
     liens_conjoint: tuple[LienConjoint, ...] = ()
+    liens_pacs: tuple[LienPacs, ...] = ()
     biens: tuple[Bien, ...] = ()
     donations: tuple[Donation, ...] = ()
     contrats: tuple[Contrat, ...] = ()
@@ -128,3 +140,22 @@ class FamilyGraph:
 
     def vivant(self, ref: Ref) -> bool:
         return self.personnes[ref].vivant
+
+    def conjoint_de(self, ref: Ref) -> LienConjoint | None:
+        """Le lien matrimonial de `ref`, s'il existe. `None` si `ref` n'a ni époux ni épouse dans
+        ce cas — jamais confondu avec un partenariat de PACS (voir `LienPacs`)."""
+        for lien in self.liens_conjoint:
+            if ref in (lien.epoux_a, lien.epoux_b):
+                return lien
+        return None
+
+    def partenaire_pacs_de(self, ref: Ref) -> Ref | None:
+        """La référence du partenaire de PACS de `ref`, s'il existe. Le partenaire de PACS n'est
+        jamais héritier ab intestat (voir `LienPacs`) : cet accesseur sert la fiscalité (R3,
+        phase P5), pas la dévolution."""
+        for lien in self.liens_pacs:
+            if ref == lien.partenaire_a:
+                return lien.partenaire_b
+            if ref == lien.partenaire_b:
+                return lien.partenaire_a
+        return None
