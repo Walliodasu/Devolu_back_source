@@ -4,10 +4,13 @@ Aucune route ne lève de `HTTPException` nue et aucun gestionnaire ne renvoie de
 ad hoc : tout passe par `ProblemDetail`, construit ici ou par les gestionnaires installés par
 `install_exception_handlers`. C'est la seule source de réponses d'erreur du backend.
 
-Les erreurs de domaine (`DomainError` et ses sous-classes, à partir de la phase P2 — voir
-`devolu.domain.errors`) seront mappées ici par un gestionnaire dédié quand elles existeront ;
-ce module ne connaît pour l'instant que les erreurs de la couche API elle-même.
-"""
+Les erreurs de domaine (`DomainError` et ses sous-classes — voir `devolu.domain.errors`) sont
+mappées vers `ProblemDetail` par `_domaine` ci-dessous, ajouté à la phase P5 quand les résolveurs
+ont commencé à les lever réellement. `ConfigurationNonGeree` seule a sa propre catégorie
+(422, « configuration juridique hors périmètre ») : c'est la matérialisation directe de la NFR
+« aveu d'ignorance » (CDC) à la frontière HTTP — le client doit pouvoir la distinguer sans
+grep-parser le texte de `detail`. Les autres sous-classes (données internes incomplètes ou
+incohérentes plutôt qu'une limite de périmètre assumée) restent un 500 générique."""
 
 from __future__ import annotations
 
@@ -19,6 +22,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from devolu.domain.errors import ConfigurationNonGeree, DomainError
 
 PROBLEM_CONTENT_TYPE = "application/problem+json"
 
@@ -75,6 +80,35 @@ def install_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
         return probleme(status_code=exc.status_code, title=str(exc.detail))
+
+    @app.exception_handler(ConfigurationNonGeree)
+    async def _configuration_non_geree(
+        _request: Request, exc: ConfigurationNonGeree
+    ) -> JSONResponse:
+        return probleme(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            title="Configuration juridique hors périmètre",
+            detail=str(exc),
+            type_="https://devolu.app/erreurs/configuration-non-geree",
+        )
+
+    @app.exception_handler(DomainError)
+    async def _domaine(request: Request, exc: DomainError) -> JSONResponse:
+        # Sous-classes autres que ConfigurationNonGeree (voir docstring du module) : une donnée du
+        # référentiel manquante ou incohérente, jamais approximée — journalisée par type, jamais
+        # par message (celui-ci peut porter un fragment de valeur applicative).
+        logger.error(
+            "erreur_domaine",
+            type_exception=type(exc).__name__,
+            chemin=request.url.path,
+        )
+        return probleme(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            title="Erreur de domaine",
+            detail="Le calcul n'a pas pu aboutir pour une raison interne au référentiel ou au "
+            "moteur de calcul.",
+            type_="https://devolu.app/erreurs/erreur-domaine",
+        )
 
     @app.exception_handler(Exception)
     async def _fallback(request: Request, exc: Exception) -> JSONResponse:

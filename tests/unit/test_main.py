@@ -1,7 +1,8 @@
 """`/healthz` et `/readyz` — cf. .claude/TODO.md, L0, critère de sortie.
 
 `/healthz` ne doit dépendre d'aucun service externe. `/readyz` doit rester honnête sur ce qui est
-effectivement branché à ce stade du projet (Neo4j et le référentiel arrivent en P3/P5).
+effectivement branché à ce stade du projet — le référentiel est vérifié pour de vrai depuis la
+phase P5 ; Neo4j reste `non_configure` jusqu'à la seconde moitié de P5 (adaptateur Neo4j, D2/Q4).
 """
 
 from __future__ import annotations
@@ -23,14 +24,17 @@ def test_healthz_repond_sans_dependance(settings_test: Settings) -> None:
     assert reponse.json()["statut"] == "ok"
 
 
-def test_readyz_annonce_neo4j_et_referentiel_comme_non_prets(settings_test: Settings) -> None:
-    """Neo4j et le référentiel n'existent pas avant P3/P5 (voir ADR-002) : /readyz doit le dire."""
+def test_readyz_annonce_neo4j_non_configure_et_referentiel_charge(
+    settings_test: Settings,
+) -> None:
+    """Neo4j n'existe pas avant la seconde moitié de P5 (voir ADR-002) : /readyz doit le dire.
+    Le référentiel, lui, est réellement chargé et interrogé depuis P5 (voir `api.deps`)."""
     reponse = _client(settings_test).get("/readyz")
 
     assert reponse.status_code == 200
     corps = reponse.json()
     assert corps["composants"]["neo4j"] == "non_configure"
-    assert corps["composants"]["referentiel"] == "non_charge"
+    assert corps["composants"]["referentiel"] == "ok"
     assert corps["millesime_referentiel"] == settings_test.millesime_referentiel
 
 

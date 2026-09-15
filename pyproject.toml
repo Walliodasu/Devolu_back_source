@@ -80,6 +80,12 @@ select = [
 ]
 ignore = []
 
+[tool.ruff.lint.per-file-ignores]
+# `Depends(...)` en valeur par défaut est l'idiome FastAPI standard pour l'injection de
+# dépendances (voir `api/deps.py`) : ce n'est pas un appel de fonction évalué une fois à l'import
+# comme B008 le suppose normalement, FastAPI l'appelle à chaque requête via un objet sentinelle.
+"src/devolu/api/**" = ["B008"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["devolu"]
 

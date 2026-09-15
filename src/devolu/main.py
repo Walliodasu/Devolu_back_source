@@ -15,7 +15,10 @@ import redis
 import structlog
 from fastapi import FastAPI
 
+from devolu.api.deps import get_referentiel
 from devolu.api.errors import install_exception_handlers
+from devolu.api.routers.referentiel import router as referentiel_router
+from devolu.api.routers.simulation import router as simulation_router
 from devolu.observability.logging import configurer_logging
 from devolu.settings import Settings, get_settings
 
@@ -37,6 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     install_exception_handlers(app)
+    app.include_router(simulation_router)
+    app.include_router(referentiel_router)
 
     @app.get("/healthz", tags=["infra"])
     async def healthz() -> dict[str, Any]:
@@ -47,9 +52,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def readyz() -> dict[str, Any]:
         """Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.
 
-        Neo4j et le référentiel n'entrent en jeu qu'aux phases P3/P5 du POC (voir
-        `.claude/TODO.md`, décision Q4) : ils sont annoncés `non_configure` plutôt que vérifiés,
-        pour ne jamais laisser croire qu'un composant est prêt alors qu'il n'existe pas encore.
+        Le référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié à partir de la phase
+        P5 : chargé et interrogé pour de vrai, jamais supposé prêt. Neo4j n'entre en jeu qu'à la
+        seconde moitié de P5 (implémentation Neo4j du port référentiel, décision Q4) : encore
+        annoncé `non_configure` jusque-là, pour ne jamais laisser croire qu'un composant est prêt
+        alors qu'il n'existe pas encore.
         """
         composants: dict[str, str] = {}
 
@@ -66,14 +73,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             composants["redis"] = "indisponible"
             logger.error("readyz_redis_indisponible", type_exception=type(exc).__name__)
 
-        composants["neo4j"] = "non_configure"
-        composants["referentiel"] = "non_charge"
+        try:
+            referentiel = get_referentiel()
+            millesime_referentiel = referentiel.millesime()
+            composants["referentiel"] = "ok"
+        except Exception as exc:  # /readyz doit rester en 200 dégradé, jamais 500
+            composants["referentiel"] = "indisponible"
+            millesime_referentiel = settings.millesime_referentiel
+            logger.error("readyz_referentiel_indisponible", type_exception=type(exc).__name__)
 
-        pret = composants["redis"] == "ok"
+        composants["neo4j"] = "non_configure"
+
+        pret = composants["redis"] == "ok" and composants["referentiel"] == "ok"
         return {
             "statut": "ok" if pret else "degrade",
             "composants": composants,
-            "millesime_referentiel": settings.millesime_referentiel,
+            "millesime_referentiel": millesime_referentiel,
         }
 
     return app

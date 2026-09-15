@@ -866,33 +866,66 @@ tout bénéficiaire exonéré (`ref.exoneration`) avant de compter un canal. Ré
 
 Toutes les routes sont **sans état** : le corps contient le cas complet (CDC §2.7).
 
-- [ ] `api/schemas/` — `SimulationRequest` (**sans `alias` — D5**, validation refusant tout champ
-      inconnu : `model_config = {"extra": "forbid"}`), `Devolution`, `Liquidation`, `Fiscalite`,
-      `DroitsHeritier`, `LigneCalcul`, `Scenario`, `ProblemDetail`. `DroitsHeritier` et `LigneCalcul`
-      **exactement** comme au CDC §2.7.
-- [ ] Routes de calcul : `POST /v1/devolution`, `/v1/liquidation`, `/v1/droits`, `/v1/simulation`,
-      `/v1/scenarios`.
-- [ ] Routes publiques du référentiel (UC-08, indexables, sans inscription) :
-      `GET /v1/referentiel/regles`, `/abattements?as_of=`, `/baremes/{code}?as_of=`, `/articles/{code}`.
-      `Cache-Control` long : le référentiel ne change qu'au chargement.
-- [ ] `GET /v1/explications/{id}` et `/graphe` — **écart proposé** : l'explication et le sous-graphe de
-      preuve sont retournés **en ligne** dans la réponse de simulation (ils sont petits, et cela supprime
-      l'état serveur). Les routes `/{id}` restent disponibles, adossées à Redis avec un TTL court et un
-      identifiant opaque, uniquement pour le partage d'un lien.
-- [ ] `millesime` et bloc `mentions_legales` (outil informatif, résultats non opposables, validation
-      professionnelle nécessaire) **dans chaque réponse de calcul** — pour que le front ne puisse pas les
-      omettre (CDC §1.7 et NFR Fraîcheur).
-- [ ] `api/deps.py` — `get_referentiel()` (snapshot en mémoire), `get_clock()`.
-- [ ] `poe openapi` — export `openapi.json`, publié en artefact CI, consommé par le front (**D11**).
+**Écart de périmètre assumé (déjà acté §0 ter, « Reporté après le POC ») : R4/scénarios est hors
+POC.** `Scenario`, `/v1/scenarios` n'existent donc pas — retirés de la liste ci-dessous plutôt que
+laissés en `[ ]` trompeur.
+
+- [x] `api/schemas/entree.py` — `SimulationRequest` (**sans `alias` — D5**, `extra="forbid"` sur
+      chaque modèle), structurellement proche de `eval.schema.EntreeCas` mais indépendante par
+      construction (voir sa docstring) ; `Personne.date_naissance` au lieu de
+      `age_a_la_reference` (le champ « réel » du domaine, actuellement inerte côté résolveurs —
+      aucun n'appelle encore `age_revolu`), et `liens_pacs` ajouté (absent d'`EntreeCas`, qui ne
+      le modélisait pas encore).
+- [x] `api/schemas/sortie.py` — `DevolutionOut`, `LiquidationOut`, `FiscaliteOut`, `DroitsHeritierOut`,
+      `LigneCalculOut`, chacune avec un `.depuis(objet_domaine)` statique : pas de nouveau modèle,
+      une traduction du domaine déjà défini. `Decimal` se sérialise en chaîne JSON exacte chez
+      pydantic v2 (vérifié), `Fraction` en `"num/den"` (même convention que `eval/cases/*.json`).
+- [x] `api/converters.py` — `construire_family_graph(SimulationRequest) -> FamilyGraph`, le seul
+      point de la couche API qui connaît les deux mondes.
+- [x] Routes de calcul : `POST /v1/devolution`, `/v1/liquidation`, `/v1/droits`, `/v1/simulation`.
+      **Décision prise pendant P5, à documenter** : le plan ne précisait pas le comportement quand
+      `defunt` n'a aucun descendant (ordre 1 seul géré). Retenu : `/v1/devolution` et
+      `/v1/liquidation` laissent `ConfigurationNonGeree` remonter en 422 (rien à renvoyer sans
+      dévolution) ; `/v1/droits` et `/v1/simulation` l'attrapent et répondent 200 avec
+      `devolution`/`liquidation` à `null` et un `avertissement` explicite — la fiscalité
+      (legs, assurance-vie) reste calculable sans dévolution civile (décision D6), et un legs isolé
+      (cas 12) ne doit pas échouer juste parce qu'aucun descendant n'existe par ailleurs.
+- [x] Routes publiques du référentiel (UC-08) : `GET /v1/referentiel/regles`, `/abattements?as_of=`,
+      `/baremes/{code}?as_of=`, `/articles/{code}`, `Cache-Control: public, max-age=86400`. Limite
+      documentée dans `api/routers/referentiel.py` : le port `ReferentielReader` n'a pas de méthode
+      « lister tout », ces routes énumèrent donc une liste close de liens de parenté connus.
+- [ ] `GET /v1/explications/{id}` et `/graphe` (partage d'un lien, adossé à Redis) — **non fait** :
+      la partie « en ligne » de l'écart proposé est livrée (chaque réponse de calcul porte déjà ses
+      `LigneCalcul`), pas la partie partage par identifiant opaque. Reporté, aucun cas du POC n'en
+      a besoin.
+- [x] `millesime_referentiel` et `mentions_legales` dans chaque réponse de calcul (`ReponseCalcul`,
+      classe de base commune aux quatre réponses).
+- [x] `api/deps.py` — `get_referentiel()` (singleton mémoïsé), `get_clock()`.
+- [x] `poe openapi` — export réel (était un stub), `openapi.json` régénéré et vérifié à la racine.
+- [x] `/readyz` étendu : le référentiel est désormais réellement chargé et interrogé (`"ok"`/
+      `"indisponible"`), plus seulement annoncé `"non_charge"`.
+- [x] `api/errors.py` — `DomainError` mappé en 500 générique, `ConfigurationNonGeree` (sa
+      sous-classe la plus significative) en 422 dédié — la matérialisation HTTP directe de la NFR
+      « aveu d'ignorance ».
 
 **Tests**
-- `tests/integration/test_simulation_endpoint.py` — réponse complète et sourcée, **< 1,5 s** (mesure p95
-  sur les 15 cas, pas sur un seul).
-- `tests/contract/test_openapi_stable.py` — diff du schéma : toute rupture doit être intentionnelle.
-- `tests/security/test_aucune_donnee_nominative.py` — ⭐ un `SimulationRequest` contenant `alias` ou
-  `prenom` est **rejeté en 422**. C'est le test exigé au CDC §1.6, rendu trivial par **D5**.
-- `tests/security/test_aucune_ecriture.py` — après une simulation complète, `MATCH (n) RETURN count(n)`
-  dans Neo4j est **inchangé**, et Redis ne contient aucune clé hors checkpoints de conversation.
+- [x] `tests/integration/test_simulation_endpoint.py` — les 9 cas via HTTP, réponse complète et
+      sourcée, **p95 < 1,5 s** (mesuré : sub-milliseconde par requête, très large marge), et la
+      dégradation `devolution: null` + `avertissement` sur le cas 12.
+- [x] `tests/contract/test_openapi_stable.py` — comparaison à un instantané versionné
+      (`tests/contract/openapi_snapshot.json`, committé séparément d'`openapi.json` qui reste un
+      artefact reconstruit, non versionné) plutôt qu'un diff Git direct sur un fichier ignoré.
+- [x] `tests/security/test_aucune_donnee_nominative.py` — ⭐ `alias`/`prenom` rejetés en 422, plus
+      une preuve structurelle (aucun des deux champs n'apparaît dans le schéma OpenAPI lui-même).
+- [ ] `tests/security/test_aucune_ecriture.py` — **reporté à la seconde moitié de P5** (adaptateur
+      Neo4j) : ce test a besoin d'un Neo4j réellement branché pour vérifier `MATCH (n) RETURN
+      count(n)` inchangé après une simulation, qui n'existe pas encore à ce stade.
+
+**Sortie (cette moitié de P5)** : serveur local fonctionnel — `poe serve` répond sur `/healthz`,
+`/readyz` (référentiel `"ok"`), `/v1/simulation` (vérifié en HTTP réel, pas seulement `TestClient`,
+sur le cas 01 : `31388.70 €`, identique au jeu de référence). `poe check` vert (282 tests),
+`poe openapi` produit un schéma stable. Neo4j (adaptateur, `load_referentiel.py` réel, sous-graphe
+de preuve, `test_aucune_ecriture.py`) reste à faire — seconde moitié de P5, voir plus haut.
 
 ---
 

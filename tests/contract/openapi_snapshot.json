@@ -1,0 +1,1357 @@
+{
+  "components": {
+    "schemas": {
+      "ArbreFamilial": {
+        "additionalProperties": false,
+        "properties": {
+          "liens_conjoint": {
+            "items": {
+              "$ref": "#/components/schemas/LienConjoint"
+            },
+            "title": "Liens Conjoint",
+            "type": "array"
+          },
+          "liens_enfant": {
+            "items": {
+              "$ref": "#/components/schemas/LienEnfant"
+            },
+            "title": "Liens Enfant",
+            "type": "array"
+          },
+          "liens_pacs": {
+            "items": {
+              "$ref": "#/components/schemas/LienPacs"
+            },
+            "title": "Liens Pacs",
+            "type": "array"
+          },
+          "personnes": {
+            "items": {
+              "$ref": "#/components/schemas/Personne"
+            },
+            "title": "Personnes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "personnes"
+        ],
+        "title": "ArbreFamilial",
+        "type": "object"
+      },
+      "Bien": {
+        "additionalProperties": false,
+        "properties": {
+          "demembrement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Demembrement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "propre_ou_commun": {
+            "default": "propre",
+            "enum": [
+              "propre",
+              "commun"
+            ],
+            "title": "Propre Ou Commun",
+            "type": "string"
+          },
+          "proprietaire": {
+            "title": "Proprietaire",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "valeur_pleine_propriete": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Valeur Pleine Propriete"
+          }
+        },
+        "required": [
+          "ref",
+          "proprietaire",
+          "valeur_pleine_propriete"
+        ],
+        "title": "Bien",
+        "type": "object"
+      },
+      "Contrat": {
+        "additionalProperties": false,
+        "properties": {
+          "beneficiaires": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Beneficiaires",
+            "type": "array"
+          },
+          "primes": {
+            "items": {
+              "$ref": "#/components/schemas/Prime"
+            },
+            "title": "Primes",
+            "type": "array"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "souscripteur": {
+            "title": "Souscripteur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "souscripteur"
+        ],
+        "title": "Contrat",
+        "type": "object"
+      },
+      "Demembrement": {
+        "additionalProperties": false,
+        "properties": {
+          "age_usufruitier": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Usufruitier"
+          },
+          "role_defunt": {
+            "enum": [
+              "usufruitier",
+              "nu_proprietaire",
+              "pleine_propriete"
+            ],
+            "title": "Role Defunt",
+            "type": "string"
+          },
+          "tiers_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tiers Ref"
+          }
+        },
+        "required": [
+          "role_defunt"
+        ],
+        "title": "Demembrement",
+        "type": "object"
+      },
+      "DevolutionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "configurations_non_gerees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Configurations Non Gerees",
+            "type": "array"
+          },
+          "defunt": {
+            "title": "Defunt",
+            "type": "string"
+          },
+          "variantes": {
+            "items": {
+              "$ref": "#/components/schemas/DevolutionVarianteOut"
+            },
+            "title": "Variantes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "defunt",
+          "variantes",
+          "configurations_non_gerees"
+        ],
+        "title": "DevolutionOut",
+        "type": "object"
+      },
+      "DevolutionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "devolution": {
+            "$ref": "#/components/schemas/DevolutionOut"
+          },
+          "mentions_legales": {
+            "$ref": "#/components/schemas/MentionsLegales",
+            "default": {
+              "texte": "Simulation informative, produite par un moteur déterministe sans valeur juridique opposable. Elle ne remplace pas la consultation d'un notaire ou d'un conseiller en gestion de patrimoine avant toute décision."
+            }
+          },
+          "millesime_referentiel": {
+            "title": "Millesime Referentiel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "millesime_referentiel",
+          "devolution"
+        ],
+        "title": "DevolutionResponse",
+        "type": "object"
+      },
+      "DevolutionVarianteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "heritiers": {
+            "items": {
+              "$ref": "#/components/schemas/HeritierDevolutionOut"
+            },
+            "title": "Heritiers",
+            "type": "array"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "quotite_disponible": {
+            "title": "Quotite Disponible",
+            "type": "string"
+          },
+          "reserve": {
+            "title": "Reserve",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libelle",
+          "heritiers",
+          "reserve",
+          "quotite_disponible"
+        ],
+        "title": "DevolutionVarianteOut",
+        "type": "object"
+      },
+      "Donation": {
+        "additionalProperties": false,
+        "properties": {
+          "consentie_a": {
+            "title": "Consentie A",
+            "type": "string"
+          },
+          "consentie_par": {
+            "title": "Consentie Par",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "montant": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Montant"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "consentie_par",
+          "consentie_a",
+          "date",
+          "montant"
+        ],
+        "title": "Donation",
+        "type": "object"
+      },
+      "DroitsHeritierOut": {
+        "additionalProperties": false,
+        "properties": {
+          "abattement_residuel": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Abattement Residuel",
+            "type": "string"
+          },
+          "droits_dus": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Droits Dus",
+            "type": "string"
+          },
+          "heritier_ref": {
+            "title": "Heritier Ref",
+            "type": "string"
+          },
+          "lien_parente": {
+            "title": "Lien Parente",
+            "type": "string"
+          },
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneCalculOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "part_brute": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Part Brute",
+            "type": "string"
+          },
+          "part_taxable": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Part Taxable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heritier_ref",
+          "lien_parente",
+          "part_brute",
+          "abattement_residuel",
+          "part_taxable",
+          "droits_dus",
+          "lignes"
+        ],
+        "title": "DroitsHeritierOut",
+        "type": "object"
+      },
+      "DroitsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "fiscalite": {
+            "$ref": "#/components/schemas/FiscaliteOut"
+          },
+          "mentions_legales": {
+            "$ref": "#/components/schemas/MentionsLegales",
+            "default": {
+              "texte": "Simulation informative, produite par un moteur déterministe sans valeur juridique opposable. Elle ne remplace pas la consultation d'un notaire ou d'un conseiller en gestion de patrimoine avant toute décision."
+            }
+          },
+          "millesime_referentiel": {
+            "title": "Millesime Referentiel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "millesime_referentiel",
+          "fiscalite"
+        ],
+        "title": "DroitsResponse",
+        "type": "object"
+      },
+      "FiscaliteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "assiette_fiscale": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Assiette Fiscale",
+            "type": "string"
+          },
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneCalculOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "par_heritier": {
+            "items": {
+              "$ref": "#/components/schemas/DroitsHeritierOut"
+            },
+            "title": "Par Heritier",
+            "type": "array"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assiette_fiscale",
+          "par_heritier",
+          "total",
+          "lignes"
+        ],
+        "title": "FiscaliteOut",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeritierDevolutionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "degre": {
+            "title": "Degre",
+            "type": "integer"
+          },
+          "demembrement": {
+            "title": "Demembrement",
+            "type": "string"
+          },
+          "fondement_article": {
+            "title": "Fondement Article",
+            "type": "string"
+          },
+          "lien_parente": {
+            "title": "Lien Parente",
+            "type": "string"
+          },
+          "quote_part": {
+            "title": "Quote Part",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "represente": {
+            "title": "Represente",
+            "type": "boolean"
+          },
+          "souche": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Souche"
+          }
+        },
+        "required": [
+          "ref",
+          "lien_parente",
+          "degre",
+          "quote_part",
+          "fondement_article",
+          "demembrement",
+          "represente"
+        ],
+        "title": "HeritierDevolutionOut",
+        "type": "object"
+      },
+      "Legs": {
+        "additionalProperties": false,
+        "properties": {
+          "consenti_a": {
+            "title": "Consenti A",
+            "type": "string"
+          },
+          "consenti_par": {
+            "title": "Consenti Par",
+            "type": "string"
+          },
+          "montant": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Montant"
+          }
+        },
+        "required": [
+          "consenti_par",
+          "consenti_a",
+          "montant"
+        ],
+        "title": "Legs",
+        "type": "object"
+      },
+      "LienConjoint": {
+        "additionalProperties": false,
+        "properties": {
+          "epoux_a": {
+            "title": "Epoux A",
+            "type": "string"
+          },
+          "epoux_b": {
+            "title": "Epoux B",
+            "type": "string"
+          },
+          "regime": {
+            "enum": [
+              "communaute_reduite_acquets",
+              "separation_de_biens"
+            ],
+            "title": "Regime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epoux_a",
+          "epoux_b",
+          "regime"
+        ],
+        "title": "LienConjoint",
+        "type": "object"
+      },
+      "LienEnfant": {
+        "additionalProperties": false,
+        "properties": {
+          "enfant": {
+            "title": "Enfant",
+            "type": "string"
+          },
+          "parent": {
+            "title": "Parent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enfant",
+          "parent"
+        ],
+        "title": "LienEnfant",
+        "type": "object"
+      },
+      "LienPacs": {
+        "additionalProperties": false,
+        "properties": {
+          "partenaire_a": {
+            "title": "Partenaire A",
+            "type": "string"
+          },
+          "partenaire_b": {
+            "title": "Partenaire B",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partenaire_a",
+          "partenaire_b"
+        ],
+        "title": "LienPacs",
+        "type": "object"
+      },
+      "LigneCalculOut": {
+        "additionalProperties": false,
+        "properties": {
+          "article": {
+            "title": "Article",
+            "type": "string"
+          },
+          "article_version": {
+            "format": "date",
+            "title": "Article Version",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "libelle": {
+            "title": "Libelle",
+            "type": "string"
+          },
+          "montant": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Montant",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "url_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Source"
+          }
+        },
+        "required": [
+          "libelle",
+          "montant",
+          "operation",
+          "article",
+          "article_version",
+          "detail"
+        ],
+        "title": "LigneCalculOut",
+        "type": "object"
+      },
+      "LiquidationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneCalculOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "masse_civile": {
+            "$ref": "#/components/schemas/MasseCivileOut"
+          },
+          "masse_partageable": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Masse Partageable",
+            "type": "string"
+          },
+          "parts_brutes": {
+            "additionalProperties": {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            "title": "Parts Brutes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "masse_civile",
+          "masse_partageable",
+          "parts_brutes",
+          "lignes"
+        ],
+        "title": "LiquidationOut",
+        "type": "object"
+      },
+      "LiquidationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "liquidation": {
+            "$ref": "#/components/schemas/LiquidationOut"
+          },
+          "mentions_legales": {
+            "$ref": "#/components/schemas/MentionsLegales",
+            "default": {
+              "texte": "Simulation informative, produite par un moteur déterministe sans valeur juridique opposable. Elle ne remplace pas la consultation d'un notaire ou d'un conseiller en gestion de patrimoine avant toute décision."
+            }
+          },
+          "millesime_referentiel": {
+            "title": "Millesime Referentiel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "millesime_referentiel",
+          "liquidation"
+        ],
+        "title": "LiquidationResponse",
+        "type": "object"
+      },
+      "MasseCivileOut": {
+        "additionalProperties": false,
+        "properties": {
+          "actif_net": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Actif Net",
+            "type": "string"
+          },
+          "donations_reunies": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Donations Reunies",
+            "type": "string"
+          },
+          "lignes": {
+            "items": {
+              "$ref": "#/components/schemas/LigneCalculOut"
+            },
+            "title": "Lignes",
+            "type": "array"
+          },
+          "total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actif_net",
+          "donations_reunies",
+          "total",
+          "lignes"
+        ],
+        "title": "MasseCivileOut",
+        "type": "object"
+      },
+      "MentionsLegales": {
+        "additionalProperties": false,
+        "description": "CDC §1.7 : outil informatif, résultats non opposables — présent dans chaque réponse de\ncalcul pour que le front ne puisse pas l'omettre (§6b du plan).",
+        "properties": {
+          "texte": {
+            "default": "Simulation informative, produite par un moteur déterministe sans valeur juridique opposable. Elle ne remplace pas la consultation d'un notaire ou d'un conseiller en gestion de patrimoine avant toute décision.",
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "title": "MentionsLegales",
+        "type": "object"
+      },
+      "Personne": {
+        "additionalProperties": false,
+        "properties": {
+          "date_naissance": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Naissance"
+          },
+          "handicap": {
+            "default": false,
+            "title": "Handicap",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "vivant": {
+            "title": "Vivant",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "vivant"
+        ],
+        "title": "Personne",
+        "type": "object"
+      },
+      "Prime": {
+        "additionalProperties": false,
+        "properties": {
+          "age_souscripteur_au_versement": {
+            "title": "Age Souscripteur Au Versement",
+            "type": "integer"
+          },
+          "date_versement": {
+            "format": "date",
+            "title": "Date Versement",
+            "type": "string"
+          },
+          "montant": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Montant"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "montant",
+          "date_versement",
+          "age_souscripteur_au_versement"
+        ],
+        "title": "Prime",
+        "type": "object"
+      },
+      "SimulationRequest": {
+        "additionalProperties": false,
+        "description": "Le corps de chaque route de calcul (CDC §2.7) : le cas complet, sans état côté serveur —\naucun identifiant de session, aucune donnée persistée entre deux requêtes (décision D1).",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "biens": {
+            "items": {
+              "$ref": "#/components/schemas/Bien"
+            },
+            "title": "Biens",
+            "type": "array"
+          },
+          "contrats": {
+            "items": {
+              "$ref": "#/components/schemas/Contrat"
+            },
+            "title": "Contrats",
+            "type": "array"
+          },
+          "defunt": {
+            "title": "Defunt",
+            "type": "string"
+          },
+          "donations": {
+            "items": {
+              "$ref": "#/components/schemas/Donation"
+            },
+            "title": "Donations",
+            "type": "array"
+          },
+          "famille": {
+            "$ref": "#/components/schemas/ArbreFamilial"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/Legs"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "option_conjoint": {
+            "default": "sans_objet",
+            "enum": [
+              "quart_pp",
+              "usufruit_total",
+              "non_exercee",
+              "sans_objet"
+            ],
+            "title": "Option Conjoint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "defunt",
+          "as_of",
+          "famille"
+        ],
+        "title": "SimulationRequest",
+        "type": "object"
+      },
+      "SimulationResponse": {
+        "additionalProperties": false,
+        "description": "Résultat complet et sourcé d'une simulation (critère de sortie L6, CDC semaine 7) : la\ndévolution civile, sa liquidation et la fiscalité, en une seule réponse sans état.\n\n`devolution`/`liquidation` sont `null` quand `defunt` n'a aucun descendant vivant ou représenté\n(ordre 1 seul géré, périmètre POC — voir `.claude/TODO.md`, §0 ter) : le cas n'est pas une\nerreur pour autant si la fiscalité reste calculable par ailleurs (legs, assurance-vie — décision\nD6, ces canaux ne dépendent jamais d'une dévolution civile pour exister). Le signal explicite\nde cette dégradation vit dans `avertissement`, jamais silencieux.",
+        "properties": {
+          "avertissement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avertissement"
+          },
+          "devolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevolutionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fiscalite": {
+            "$ref": "#/components/schemas/FiscaliteOut"
+          },
+          "liquidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiquidationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mentions_legales": {
+            "$ref": "#/components/schemas/MentionsLegales",
+            "default": {
+              "texte": "Simulation informative, produite par un moteur déterministe sans valeur juridique opposable. Elle ne remplace pas la consultation d'un notaire ou d'un conseiller en gestion de patrimoine avant toute décision."
+            }
+          },
+          "millesime_referentiel": {
+            "title": "Millesime Referentiel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "millesime_referentiel",
+          "devolution",
+          "liquidation",
+          "fiscalite"
+        ],
+        "title": "SimulationResponse",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Outil de simulation à vocation informative. Résultats non opposables ; validation par un professionnel (notaire, CGP) nécessaire avant toute décision.",
+    "title": "Dévolu — API de simulation de transmission patrimoniale",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "description": "Vivacité seule : le processus répond. Ne vérifie aucune dépendance externe.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Healthz Healthz Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Healthz",
+        "tags": [
+          "infra"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Disponibilité réelle des dépendances **effectivement branchées à ce stade du projet**.\n\nLe référentiel (`adapters.memory.ReferentielSnapshot`) est vérifié à partir de la phase\nP5 : chargé et interrogé pour de vrai, jamais supposé prêt. Neo4j n'entre en jeu qu'à la\nseconde moitié de P5 (implémentation Neo4j du port référentiel, décision Q4) : encore\nannoncé `non_configure` jusque-là, pour ne jamais laisser croire qu'un composant est prêt\nalors qu'il n'existe pas encore.",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Readyz Readyz Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readyz",
+        "tags": [
+          "infra"
+        ]
+      }
+    },
+    "/v1/devolution": {
+      "post": {
+        "description": "Résout uniquement la dévolution civile — lève `ConfigurationNonGeree` (422, voir\n`api.errors`) si `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré).",
+        "operationId": "poster_devolution_v1_devolution_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevolutionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poster Devolution",
+        "tags": [
+          "calcul"
+        ]
+      }
+    },
+    "/v1/droits": {
+      "post": {
+        "description": "La fiscalité seule (abattements, rappel des quinze ans, barème, assurance-vie) —\ncontrairement à `/v1/devolution` et `/v1/liquidation`, ne lève **pas** `ConfigurationNonGeree`\nquand `defunt` n'a aucun descendant : les legs et l'assurance-vie ne dépendent jamais d'une\ndévolution civile pour exister (décision D6), comme `/v1/simulation` (voir sa docstring).",
+        "operationId": "poster_droits_v1_droits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DroitsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poster Droits",
+        "tags": [
+          "calcul"
+        ]
+      }
+    },
+    "/v1/liquidation": {
+      "post": {
+        "description": "Dévolution puis liquidation (régime matrimonial, démembrement, masse civile art. 922) —\nmême limite que `/v1/devolution` sur `ConfigurationNonGeree`.",
+        "operationId": "poster_liquidation_v1_liquidation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiquidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poster Liquidation",
+        "tags": [
+          "calcul"
+        ]
+      }
+    },
+    "/v1/referentiel/abattements": {
+      "get": {
+        "operationId": "lister_abattements_v1_referentiel_abattements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lister Abattements V1 Referentiel Abattements Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lister Abattements",
+        "tags": [
+          "referentiel"
+        ]
+      }
+    },
+    "/v1/referentiel/articles/{code}": {
+      "get": {
+        "description": "`code` est le code interne d'un article (ex. `\"CGI-779\"`), pas son numéro d'article seul —\nvoir `referentiel/articles.yaml`.",
+        "operationId": "lire_article_v1_referentiel_articles__code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lire Article",
+        "tags": [
+          "referentiel"
+        ]
+      }
+    },
+    "/v1/referentiel/baremes/{code}": {
+      "get": {
+        "description": "`code` est un lien de parenté (ex. `\"enfant\"`), pas un code de barème interne — cohérent\navec `ReferentielReader.bareme(lien_parente, as_of)`, la seule méthode du port qui les\nretourne.",
+        "operationId": "lire_bareme_v1_referentiel_baremes__code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lire Bareme",
+        "tags": [
+          "referentiel"
+        ]
+      }
+    },
+    "/v1/referentiel/regles": {
+      "get": {
+        "description": "Index minimal : millésime en vigueur et les liens de parenté interrogeables par les deux\nroutes ci-dessous — un point d'entrée stable pour un client qui découvre l'API.",
+        "operationId": "lister_regles_v1_referentiel_regles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Lister Regles V1 Referentiel Regles Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Lister Regles",
+        "tags": [
+          "referentiel"
+        ]
+      }
+    },
+    "/v1/simulation": {
+      "post": {
+        "description": "Résultat complet et sourcé en une seule requête (critère de sortie L6, CDC semaine 7,\n< 1,5 s p95 — voir `tests/integration/test_simulation_endpoint.py`).\n\nSi `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré, périmètre POC),\n`devolution`/`liquidation` valent `null` plutôt que de faire échouer toute la réponse : la\nfiscalité reste calculable par ailleurs (legs, assurance-vie), et le signal de cette\ndégradation est explicite dans `avertissement` — jamais silencieux (NFR « aveu d'ignorance »).",
+        "operationId": "poster_simulation_v1_simulation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Poster Simulation",
+        "tags": [
+          "calcul"
+        ]
+      }
+    }
+  }
+}
