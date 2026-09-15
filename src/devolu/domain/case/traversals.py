@@ -92,8 +92,19 @@ def representants(g: FamilyGraph, souche_auteur: Ref, max_degre: int = 6) -> lis
     """
     _verifier_existe(g, souche_auteur)
     resultats: list[Representant] = []
+    # Une branche interne s'est-elle éteinte sans descendance ? On ne peut pas décider "lever ou
+    # pas" localement, au moment où on la rencontre : une lignée à enfant unique qui s'éteint au
+    # 3ᵉ degré, sans aucune bifurcation, doit donner une souche vide (cas légitime) exactement
+    # comme si elle s'était éteinte au 1ᵉʳ degré — alors qu'une extinction au même degré, mais à
+    # côté d'un frère vivant, doit lever une erreur (accroissement intra-souche hors périmètre).
+    # Seul un premier passage complet permet de savoir laquelle des deux situations on a : trouvé
+    # par la re-vérification indépendante de la phase P4, après une première correction (ROUGE)
+    # qui décidait localement sur le seul critère `degre == 1` — et qui faisait donc planter une
+    # lignée ordinaire s'éteignant sans bifurcation au-delà du premier degré.
+    branche_eteinte_sans_descendance = False
 
     def _descendre(ref: Ref, degre: int, part: Fraction) -> None:
+        nonlocal branche_eteinte_sans_descendance
         if degre > max_degre:
             raise ConfigurationNonGeree(
                 f"représentation au-delà de {max_degre} degrés depuis la souche "
@@ -107,29 +118,32 @@ def representants(g: FamilyGraph, souche_auteur: Ref, max_degre: int = 6) -> lis
             return
         enfants = sorted(g.enfants_de.get(ref, ()))
         if not enfants:
-            if degre == 1:
-                # La souche entière est éteinte, sans aucune descendance : cas légitime, déjà
-                # traité par l'appelant (`_souches_peuplees` exclut une souche sans représentant,
-                # ce qui redistribue correctement sa part aux autres souches — droit d'accroissement
-                # entre souches du premier ordre). Retourner une liste vide ici, pas une erreur.
-                return
-            # En revanche, une branche **interne** (pas la souche elle-même) totalement éteinte
-            # alors que la souche a par ailleurs des représentants ailleurs : le droit
-            # d'accroissement *entre co-représentants d'une même souche* redistribuerait cette part
-            # aux branches survivantes de la souche, mais ce mécanisme n'est pas dans le périmètre
-            # du POC — signalé plutôt qu'une part silencieusement perdue, qui romprait l'invariant
-            # « somme des parts de la souche = 1 » (trouvé par la vérification indépendante P4).
-            raise ConfigurationNonGeree(
-                f"la branche {ref!r}, interne à la souche {souche_auteur!r}, est éteinte sans "
-                "aucune descendance alors que la souche a des représentants par ailleurs : le "
-                "droit d'accroissement entre co-représentants d'une même souche est hors du "
-                "périmètre du POC (voir .claude/TODO.md, §0 ter)"
-            )
+            branche_eteinte_sans_descendance = True
+            return
         part_par_enfant = part / len(enfants)
         for enfant in enfants:
             _descendre(enfant, degre + 1, part_par_enfant)
 
     _descendre(souche_auteur, 1, Fraction(1))
+
+    if not resultats:
+        # La souche entière est éteinte, à quelque degré que ce soit, sans aucun représentant nulle
+        # part : cas légitime, déjà traité par l'appelant (`_souches_peuplees` exclut une souche
+        # sans représentant, ce qui redistribue correctement sa part aux autres souches — droit
+        # d'accroissement entre souches du premier ordre). Liste vide, jamais une erreur.
+        return resultats
+    if branche_eteinte_sans_descendance:
+        # Au moins un représentant existe ailleurs dans la souche, mais une autre branche interne
+        # s'est éteinte sans descendance : le droit d'accroissement *entre co-représentants d'une
+        # même souche* redistribuerait sa part aux branches survivantes, mais ce mécanisme n'est
+        # pas dans le périmètre du POC — signalé plutôt qu'une part silencieusement perdue, qui
+        # romprait l'invariant « somme des parts de la souche = 1 ».
+        raise ConfigurationNonGeree(
+            f"une branche interne à la souche {souche_auteur!r} est éteinte sans aucune "
+            "descendance alors que la souche a des représentants par ailleurs : le droit "
+            "d'accroissement entre co-représentants d'une même souche est hors du périmètre du "
+            "POC (voir .claude/TODO.md, §0 ter)"
+        )
     return resultats
 
 

@@ -316,6 +316,52 @@ def test_souche_entiere_eteinte_sans_descendance_retourne_liste_vide() -> None:
     assert representants(g, "bruno") == []
 
 
+def test_lignee_a_enfant_unique_qui_seteint_sans_bifurcation_retourne_liste_vide() -> None:
+    """Régression exacte trouvée par la RE-vérification indépendante de la phase P4 : une lignée
+    à enfant unique qui s'éteint au 2ᵉ degré, SANS AUCUNE bifurcation — Bruno (prédécédé) n'a
+    qu'un seul enfant, Marc (prédécédé), lui-même sans descendance — doit donner une souche vide,
+    exactement comme si elle s'était éteinte dès le 1ᵉʳ degré. La première version du correctif
+    (critère local `degre == 1`) levait ici `ConfigurationNonGeree` à tort : aucun autre
+    représentant n'existe dans cette souche à qui accroître, ce n'est pas un cas de bifurcation."""
+    g = FamilyGraph(
+        personnes={
+            "bruno": Personne(ref="bruno", vivant=False),
+            "marc": Personne(ref="marc", vivant=False),
+        },
+        liens_enfant=(LienEnfant(enfant="marc", parent="bruno"),),
+    )
+    assert representants(g, "bruno") == []
+
+
+def test_branche_eteinte_a_cote_dun_frere_vivant_leve_mais_lignee_seule_ne_leve_pas() -> None:
+    """Distingue les deux situations que la re-vérification a demandé de ne pas confondre : une
+    branche interne éteinte *à côté d'un frère vivant dans la même souche* doit lever (le cas visé
+    par le premier correctif) ; la même extinction, *seule dans sa lignée*, ne doit pas lever (le
+    cas de régression corrigé ensuite)."""
+    g_avec_frere_vivant = FamilyGraph(
+        personnes={
+            "bruno": Personne(ref="bruno", vivant=False),
+            "beatrice": Personne(ref="beatrice", vivant=True),
+            "marc": Personne(ref="marc", vivant=False),
+        },
+        liens_enfant=(
+            LienEnfant(enfant="beatrice", parent="bruno"),
+            LienEnfant(enfant="marc", parent="bruno"),
+        ),
+    )
+    with pytest.raises(ConfigurationNonGeree):
+        representants(g_avec_frere_vivant, "bruno")
+
+    g_lignee_seule = FamilyGraph(
+        personnes={
+            "bruno": Personne(ref="bruno", vivant=False),
+            "marc": Personne(ref="marc", vivant=False),
+        },
+        liens_enfant=(LienEnfant(enfant="marc", parent="bruno"),),
+    )
+    assert representants(g_lignee_seule, "bruno") == []
+
+
 @given(g=_arbre_genealogique())
 @settings(max_examples=300)
 def test_invariant_souches_couvrent_exactement_les_enfants_directs(g: FamilyGraph) -> None:

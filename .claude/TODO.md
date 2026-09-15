@@ -643,6 +643,35 @@ et le dire est plus honnête que de laisser l'invariant « somme = 1 » se rompr
 souche) et la reproduction exacte du cas signalé par l'agent. 188 tests au total, tous verts,
 `domain/` toujours 100 %.
 
+**Re-vérification ciblée sur ce correctif précis** (vu la gravité du premier constat, un second
+sous-agent indépendant a spécifiquement cherché des défauts de la même famille dans le correctif
+lui-même, plutôt qu'un audit complet refait de zéro) : **second verdict ROUGE**, corrigé le jour
+même. La subdivision récursive elle-même s'est révélée solide (reproduite par l'agent sur des cas
+plus profonds — 4 niveaux — et plus asymétriques que celui déjà corrigé, tous exacts), mais le
+premier correctif avait introduit une **régression réelle** : le critère local `degre == 1` pour
+distinguer « souche entière éteinte » (légitime) de « branche interne éteinte » (à signaler)
+faisait planter tout le résolveur sur un cas de famille pourtant ordinaire — une lignée à enfant
+unique s'éteignant sans aucune bifurcation à un degré ≥ 2 (ex. un prédécédé dont l'unique enfant
+est lui-même prédécédé sans descendance), que le code *avant même le premier correctif* traitait
+correctement. Aggravant relevé par l'agent : `_souches_peuplees` n'entourait cet appel d'aucun
+`try/except`, donc l'exception faisait échouer **toute** la résolution du cas, y compris les
+souches parfaitement saines par ailleurs.
+
+**Corrigé par une décision en deux passes**, comme l'agent l'a recommandé : la question « lever ou
+retourner une liste vide » ne peut pas se trancher localement au moment où une branche s'éteint —
+elle dépend d'une information globale à la souche entière (est-ce que *toute* la souche est
+éteinte, à quelque degré que ce soit, ou est-ce qu'*au moins un* représentant existe ailleurs
+pendant qu'une branche s'éteint sans lui). `representants()` calcule maintenant les deux
+informations pendant un unique parcours récursif, puis décide après coup : liste vide si aucun
+représentant nulle part, erreur explicite seulement si au moins un représentant existe *et* qu'une
+branche s'est éteinte sans descendance ailleurs dans la même souche.
+
+2 tests de régression supplémentaires, dont un qui distingue explicitement les deux situations
+côte à côte pour qu'elles ne se reconfondent plus. **190 tests au total, tous verts**, `domain/`
+toujours 100 %. Aucune troisième vérification lancée à ce stade — la re-vérification ciblée n'a
+trouvé aucun autre défaut de cette famille (réserve, variantes du conjoint, autres appelants de
+`representants()` tous vérifiés par l'agent et corrects).
+
 ---
 
 ## L5 — R2 liquidation et R3 fiscalité · ~2 semaines ⭐⭐ jalon décisif
