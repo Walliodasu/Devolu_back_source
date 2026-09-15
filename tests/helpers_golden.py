@@ -12,7 +12,19 @@ from pathlib import Path
 
 from eval.schema import CasEval, EntreeCas
 
-from devolu.domain.case.models import FamilyGraph, LienConjoint, LienEnfant, LienPacs, Personne
+from devolu.domain.case.models import (
+    Bien,
+    Contrat,
+    Demembrement,
+    Donation,
+    FamilyGraph,
+    Legs,
+    LienConjoint,
+    LienEnfant,
+    LienPacs,
+    Personne,
+    Prime,
+)
 
 RACINE_CAS = Path(__file__).parent.parent / "eval" / "cases"
 
@@ -23,9 +35,9 @@ def charger_cas(id_cas: str) -> CasEval:
 
 
 def construire_family_graph(entree: EntreeCas) -> FamilyGraph:
-    """Ne reprend que ce que `domain.case.models.FamilyGraph` sait représenter aujourd'hui
-    (personnes, liens enfant/conjoint) — les biens, donations et contrats de `EntreeCas` servent
-    R2/R3 (phase P5), pas R1."""
+    """Convertit l'intégralité d'un `EntreeCas` (schéma indépendant de P1) en `FamilyGraph`
+    (domaine pur de P2) — personnes, liens, biens, donations, legs et contrats, pour rejouer un
+    cas du jeu de référence contre R1, R2 et R3."""
     personnes = {
         p.ref: Personne(ref=p.ref, vivant=p.vivant, handicap=p.handicap)
         for p in entree.famille.personnes
@@ -37,8 +49,63 @@ def construire_family_graph(entree: EntreeCas) -> FamilyGraph:
         LienConjoint(epoux_a=lien.epoux_a, epoux_b=lien.epoux_b, regime=lien.regime)
         for lien in entree.famille.liens_conjoint
     )
+    biens = tuple(
+        Bien(
+            ref=b.ref,
+            proprietaire=b.proprietaire,
+            valeur_pleine_propriete=b.valeur_pleine_propriete,
+            propre_ou_commun=b.propre_ou_commun,
+            demembrement=(
+                Demembrement(
+                    role_defunt=b.demembrement.role_defunt,
+                    tiers_ref=b.demembrement.tiers_ref,
+                    age_usufruitier=b.demembrement.age_usufruitier_a_la_reference,
+                )
+                if b.demembrement is not None
+                else None
+            ),
+        )
+        for b in entree.biens
+    )
+    donations = tuple(
+        Donation(
+            ref=d.ref,
+            consentie_par=d.consentie_par,
+            consentie_a=d.consentie_a,
+            date=d.date,
+            montant=d.montant,
+        )
+        for d in entree.donations
+    )
+    legs = tuple(
+        Legs(consenti_par=lg.consenti_par, consenti_a=lg.consenti_a, montant=lg.montant)
+        for lg in entree.legs
+    )
+    contrats = tuple(
+        Contrat(
+            ref=c.ref,
+            souscripteur=c.souscripteur,
+            primes=tuple(
+                Prime(
+                    ref=p.ref,
+                    montant=p.montant,
+                    date_versement=p.date_versement,
+                    age_souscripteur_au_versement=p.age_souscripteur_au_versement,
+                )
+                for p in c.primes
+            ),
+            beneficiaires=tuple(c.beneficiaires),
+        )
+        for c in entree.contrats
+    )
     return FamilyGraph(
-        personnes=personnes, liens_enfant=liens_enfant, liens_conjoint=liens_conjoint
+        personnes=personnes,
+        liens_enfant=liens_enfant,
+        liens_conjoint=liens_conjoint,
+        biens=biens,
+        donations=donations,
+        legs=legs,
+        contrats=contrats,
     )
 
 

@@ -55,7 +55,7 @@
       "alice": "1/1"
     },
     "masse_civile": "380000",
-    "assiette_fiscale": "200000",
+    "assiette_fiscale": "300000",
     "droits_par_heritier": [
       {
         "heritier_ref": "alice",

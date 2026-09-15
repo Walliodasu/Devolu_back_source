@@ -49,6 +49,19 @@ part taxable = 187 500 − 100 000 = 87 500 €
 
 **Total des droits** : 15 694,35 € × 2 = **31 388,70 €**.
 
+**Abattement résiduel** (`attendu.droits_par_heritier[].abattement_residuel`) — *corrigé pendant
+l'implémentation de R3 : la première version de ce champ (0 pour Alice et Bruno) confondait
+l'abattement théorique disponible pour cette transmission avec ce qu'il resterait après une
+consommation qui n'a ici aucun sens (la succession clôt la relation, il n'y a pas de transmission
+suivante à concurrencer).* Convention retenue, vérifiée par cohérence croisée avec les cas 05/06 :
+`abattement_residuel` est l'abattement théorique **net des seules donations déjà rappelées**
+(art. 784) — jamais net de la transmission en cours elle-même. En l'absence de toute donation
+antérieure (comme ici), il vaut donc l'abattement théorique en entier, 100 000 €, que la part
+transmise le dépasse ou non. Cette convention est celle du cas 06 (donation existante mais hors
+fenêtre de 15 ans, abattement reconstitué à 100 000 €) et du cas 12 (abattement résiduel = 1 594 €,
+son plein montant, bien que le legs le dépasse largement) : les trois cas doivent rester cohérents
+entre eux.
+
 ## Vérification
 
 Cas simple, vérifiable directement contre n'importe quel simulateur gratuit en ligne concordant

@@ -56,6 +56,9 @@ Léa / Tom : taxable = 150 000 − 100 000 = 50 000 €
 
 **Total des droits** : 38 194,35 × 2 + 8 194,35 × 2 = **92 777,40 €**.
 
+**Abattement résiduel** : 100 000 € pour chacun des quatre héritiers, y compris Léa et Tom par
+représentation (convention détaillée au cas 01 — net des seules donations rappelées, aucune ici).
+
 ## Vérification
 
 Cas de complexité intermédiaire : vérifié par calcul manuel article par article (la représentation

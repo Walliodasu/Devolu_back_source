@@ -83,6 +83,15 @@
   recorded_at: 2026-09-15T00:00:00
   url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000047288569
 
+- code: CCIV-617
+  corpus: code_civil
+  numero: "617"
+  libelle: Causes d'extinction de l'usufruit, dont le décès de l'usufruitier
+  valid_from: 2009-05-14
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  url_legifrance: https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006429612
+
 - code: CCIV-734
   corpus: code_civil
   numero: "734"

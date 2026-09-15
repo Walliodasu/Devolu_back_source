@@ -30,6 +30,21 @@ masse civile = actif net (300 000) + donation réunie fictivement (80 000) = 380
 Sans conséquence sur les droits calculés plus bas : Alice, enfant unique, n'a ici aucune réserve
 à faire valoir contre un autre héritier — ce champ reste purement informatif dans ce cas précis.
 
+**Assiette fiscale du cas** (`attendu.assiette_fiscale`, distincte de l'assiette *individuelle*
+d'Alice ci-dessous) — *corrigée pendant l'implémentation de R3 : la première version de ce champ
+(280 000 €) confondait par erreur l'assiette cumulée d'un héritier particulier (calculée après son
+propre abattement, étape 3 ci-dessous) avec l'assiette fiscale du cas dans son ensemble.* Par
+construction, ce champ doit suivre la même logique que la masse civile ci-dessus — un total
+**avant** application des abattements individuels — mais borné par la fenêtre de quinze ans de
+l'art. 784, au lieu d'être sans limite comme l'art. 922 :
+
+```
+assiette fiscale = actif net (300 000) + donation rappelable, < 15 ans (80 000) = 380 000 €
+```
+
+Elle vaut ici exactement la masse civile, parce que l'unique donation du cas est rappelable ; le
+cas 06 (donation non rappelable) montre le cas où les deux divergent.
+
 **1. Part successorale d'Alice** (enfant unique) = 300 000 €.
 
 **2. Abattement résiduel** (CGI art. 784, alinéa sur les abattements ; ADR-012) :

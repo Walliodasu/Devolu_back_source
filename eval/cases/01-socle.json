@@ -100,7 +100,7 @@
         "heritier_ref": "alice",
         "lien_parente": "enfant",
         "part_brute": "187500",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "87500",
         "droits_dus": "15694.35",
         "lignes": [
@@ -135,7 +135,7 @@
         "heritier_ref": "bruno",
         "lien_parente": "enfant",
         "part_brute": "187500",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "87500",
         "droits_dus": "15694.35",
         "lignes": [

@@ -48,6 +48,9 @@ part taxable = 120 000 − 100 000 = 20 000 €
 
 **Total des droits** = **2 194,35 €**.
 
+**Abattement résiduel** : 100 000 € pour Alice (convention détaillée au cas 01 — net des seules
+donations rappelées, aucune ici ; sans lien avec la valorisation en nue-propriété ci-dessus).
+
 ## Vérification
 
 Vérifiable contre les simulateurs gratuits qui exposent un champ de démembrement (une minorité

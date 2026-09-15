@@ -63,7 +63,7 @@
         "heritier_ref": "alice",
         "lien_parente": "enfant",
         "part_brute": "120000",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "20000",
         "droits_dus": "2194.35",
         "lignes": [

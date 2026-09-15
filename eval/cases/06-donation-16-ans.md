@@ -20,9 +20,22 @@ réintégrée exactement comme au cas 05, alors même qu'elle est fiscalement «
 masse civile = actif net (300 000) + donation réunie fictivement (80 000) = 380 000 €
 ```
 
-**C'est le même montant qu'au cas 05** — la masse civile ne dépend pas du délai de quinze ans,
-seule l'assiette fiscale en dépend. Sans conséquence sur les droits calculés plus bas : Alice,
-enfant unique, n'a ici aucune réserve à faire valoir contre un autre héritier.
+**C'est le même montant qu'au cas 05** — la masse civile ne dépend pas du délai de quinze ans.
+Sans conséquence sur les droits calculés plus bas : Alice, enfant unique, n'a ici aucune réserve à
+faire valoir contre un autre héritier.
+
+**Assiette fiscale du cas** (`attendu.assiette_fiscale`) — *corrigée pendant l'implémentation de
+R3, comme au cas 05 : elle vaut, comme la masse civile, un total avant abattement individuel,
+mais bornée par la fenêtre de quinze ans de l'art. 784 plutôt que sans limite* :
+
+```
+assiette fiscale = actif net (300 000) + donation rappelable, < 15 ans (0, hors fenêtre) = 300 000 €
+```
+
+Elle diverge ici de la masse civile (380 000 €) précisément parce que la donation, âgée de plus de
+quinze ans, sort de la fenêtre du rappel fiscal sans sortir de la réunion fictive de l'art. 922 —
+c'est exactement ce que ce cas est censé démontrer : la masse civile ne dépend pas du délai de
+quinze ans, l'assiette fiscale en dépend entièrement.
 
 **1. Part successorale d'Alice** (enfant unique) = 300 000 €.
 

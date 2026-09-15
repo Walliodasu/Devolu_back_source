@@ -50,3 +50,17 @@
   recorded_at: 2026-09-15T00:00:00
   tranches:
     - {rang: 1, borne_inf: 0, borne_sup: null, taux: "0.60"}
+
+# Prélèvement sui generis de l'art. 990 I (assurance-vie, primes versées avant 70 ans) — un barème
+# à deux taux fixes, indépendant du lien de parenté entre l'assuré et le bénéficiaire (voir
+# docs/referentiel-articles.md) : modélisé comme un `Bareme` à deux tranches pour réutiliser le
+# même moteur de calcul progressif que les droits de succession ordinaires, sans code dédié.
+- code: bareme_assurance_vie_990i
+  lien_parente: assurance_vie_990i
+  article_code: CGI-990-I
+  valid_from: 2013-01-01
+  valid_to: null
+  recorded_at: 2026-09-15T00:00:00
+  tranches:
+    - {rang: 1, borne_inf: 0, borne_sup: 700000, taux: "0.20"}
+    - {rang: 2, borne_inf: 700000, borne_sup: null, taux: "0.3125"}

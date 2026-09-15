@@ -686,17 +686,24 @@ def liquider(case, devolution, as_of, ref) -> Liquidation
     # -> MasseCivile (art. 922) + AssietteFiscale (art. 784) — D6
 ```
 
-- [ ] **Liquidation du régime matrimonial** — communauté réduite aux acquêts (la moitié des acquêts
+- [x] **Liquidation du régime matrimonial** — communauté réduite aux acquêts (la moitié des acquêts
       **sort** de la succession) et séparation de biens. Le `quote_part_commune` vient du référentiel,
       pas du code. *C'est l'étape que « beaucoup de simulateurs gratuits sautent », CDC §Assiette.*
-- [ ] **Actif net** — actif brut moins passif, avec la ligne de calcul correspondante.
-- [ ] **Démembrement** — barème de l'art. 669 appliqué selon l'**âge révolu** de l'usufruitier à la date de
-      la transmission ; `age_revolu` de L2 ; la quotité est une `Fraction` issue du référentiel.
-- [ ] **Sortie de l'assurance-vie de la masse civile** — hors succession : ni réserve, ni masse
+- [x] **Actif net** — actif brut moins passif, avec la ligne de calcul correspondante. *Aucun passif
+      dans `EntreeCas` au périmètre POC (§0 ter) : la soustraction reste explicite dans le code plutôt
+      que supprimée, pour qu'un futur cas avec dettes n'ait qu'un champ à brancher.*
+- [x] **Démembrement** — barème de l'art. 669 appliqué selon l'**âge révolu** de l'usufruitier à la date de
+      la transmission ; `age_revolu` de L2 ; la quotité est une `Fraction` issue du référentiel. Trois
+      cas couverts : pleine propriété, nue-propriété (valorisée), usufruit (0 €, l'usufruit s'éteint au
+      décès sans droits, C. civ. art. 617 — **ajouté au référentiel pendant L5**, non anticipé par le
+      chargement initial qui ne portait que sur les 9 cas du POC).
+- [x] **Sortie de l'assurance-vie de la masse civile** — hors succession : ni réserve, ni masse
       partageable ; elle suit sa propre chaîne en R3.
-- [ ] **Masse civile de l'art. 922** — actif net **+ réunion fictive des donations rapportables**, valeur
+- [x] **Masse civile de l'art. 922** — actif net **+ réunion fictive des donations rapportables**, valeur
       au décès → c'est **elle** qui porte réserve et quotité disponible (**D6**).
-- [ ] Biens exonérés isolés (`Exoneration` du référentiel), chacun avec son article.
+- [ ] Biens exonérés isolés (`Exoneration` du référentiel), chacun avec son article. *Non exercé par les
+      9 cas du POC (aucune exonération de bien isolé, seulement des exonérations de bénéficiaire —
+      conjoint/PACS, déjà couvertes par R3) : reporté au périmètre étendu.*
 
 ### 5b — R3, fiscalité
 
@@ -704,37 +711,82 @@ def liquider(case, devolution, as_of, ref) -> Liquidation
 def calculer_droits(liquidation, devolution, donations, as_of, ref) -> Fiscalite
 ```
 
-- [ ] **Lien de parenté et abattement** — évaluation des `Condition` par `expr.evaluer` (L2) : c'est ici
-      que se traite le **bel-enfant** (art. 788 III bis, durée de prise en charge) et le **handicap**
-      (art. 779 II, **cumulable** avec l'abattement en ligne directe — cas 15).
-- [ ] **Rappel fiscal des quinze ans** (art. 784) — fenêtre glissante **par donation** (cas 07), et
-      décrément de l'abattement **plus, si L1 le confirme, reconstitution des tranches consommées**
-      (§1.4). Le sens de la borne (15 ans **révolus**) est fixé en L1 et testé aux cas 05 / 06.
-- [ ] **Barème progressif** tranche par tranche, **chaque tranche produisant sa `LigneCalcul`**
-      (`detail: "20 % de 32 000 € (tranche 15 932 – 552 324)"`, CDC §2.7).
-- [ ] **Exonérations totales** — conjoint survivant et partenaire de PACS (art. 796-0 bis), traitées comme
+- [x] **Lien de parenté et abattement** — via `classifier_lien_parente` pour les legs et l'assurance-vie
+      (les héritiers civils arrivent déjà étiquetés par R1). *Périmètre POC réduit par rapport au plan
+      initial : seuls enfant/conjoint/partenaire de PACS sont distingués, le reste retombe sur `"autre"`
+      — frère/sœur, neveu/nièce et parent éloigné ne sont exercés par aucun des 9 cas. Le bel-enfant
+      (cas 12) passe par l'abattement résiduel `"autre"`, conformément à l'ADR-015 (art. 788 III bis jugé
+      non en vigueur) ; le cumul handicap (art. 779 II) est câblé mais non exercé par les 9 cas.*
+- [x] **Rappel fiscal des quinze ans** (art. 784) — fenêtre glissante **par donation** (cas 05/06), et
+      double liquidation complète (abattement **et** tranches, ADR-012) : assiette cumulée depuis zéro,
+      crédit des droits déjà dus sur la donation seule. Le sens de la borne (15 ans **révolus**, exclusif
+      côté rappel) est testé aux cas 05 (12 ans, rappelable) et 06 (16 ans, non rappelable).
+- [x] **Barème progressif** tranche par tranche, **chaque tranche produisant sa `LigneCalcul`**. Arrondi
+      retiré de chaque tranche (voir plus bas) : les lignes portent leur valeur exacte, non arrondie.
+- [x] **Exonérations totales** — conjoint survivant et partenaire de PACS (art. 796-0 bis), traitées comme
       une ligne sourcée et non comme un cas particulier codé en dur.
-- [ ] **Assurance-vie, les deux régimes** — éclatement des `Prime` selon l'âge du souscripteur au
+- [x] **Assurance-vie, les deux régimes** — éclatement des `Prime` selon l'âge du souscripteur au
       **versement** : art. 990 I (abattement de 152 500 € **par bénéficiaire**, sur capital) et art. 757 B
-      (abattement global de 30 500 € **réparti au prorata**, sur les primes seules, gains exonérés).
-      Un même contrat relève des deux (cas 09, le cas de démonstration). **Signaler et ne pas calculer**
-      les régimes antérieurs (contrats d'avant le 20/11/1991, primes d'avant le 13/10/1998).
-- [ ] **Arrondi** appliqué en un seul point, selon `regle_arrondi` du référentiel (**D10**).
-- [ ] `avertissements: list[str]` par héritier, et `configurations_non_gerees` propagées depuis R1.
+      (abattement global de 30 500 € **réparti au prorata**). Un même contrat relève des deux (cas 09).
+      La fraction 757 B excédant son abattement rejoint le régime successoral ordinaire du bénéficiaire
+      (le texte le prévoit explicitement) plutôt que d'être taxée dans le vide. **Non fait** : signaler
+      les régimes antérieurs (contrats d'avant 1991, primes d'avant 1998) — aucun des 9 cas ne les
+      exerce, reporté au périmètre étendu.
+- [x] **Arrondi** appliqué en un seul point (**D10**) — décision prise pendant L5, différente de la
+      première version écrite : arrondir chaque tranche *et* le total pouvait diverger d'arrondir
+      seulement le total (l'art. 990 I introduit un taux à 4 décimales, 31,25 %, qui rend cet écart
+      possible). `_appliquer_bareme` retourne désormais des valeurs exactes ; seul le montant final de
+      droits dus par bénéficiaire passe par `regle_arrondi`.
+- [ ] `avertissements: list[str]` par héritier — non fait, aucun des 9 cas n'en a nécessité. `Fiscalite`
+      porte en revanche `assiette_fiscale` (voir Q3 ci-dessous) et `configurations_non_gerees` reste sur
+      `Devolution` (R1), pas encore propagé jusqu'à `Fiscalite` — reporté, aucun des 9 cas n'a de
+      configuration non gérée qui survive jusqu'à R3.
+
+**Décision prise pendant L5, à documenter** : le plan ne définissait pas précisément ce que
+`assiette_fiscale` (au niveau du cas, pas par héritier) devait représenter. Retenu : **actif net +
+donations rappelables (< 15 ans) + legs, avant tout abattement individuel** — symétrique de la
+masse civile (art. 922) mais bornée par la fenêtre de quinze ans du rappel fiscal (art. 784) au lieu
+d'être sans limite, et incluant les legs (fiscalement transmis, à la différence de la masse civile
+qui les exclut — hors périmètre POC pour le calcul de la réserve). Deux valeurs du jeu de référence
+(`assiette_fiscale` des cas 05 et 06) ont été corrigées pour respecter cette définition — elles
+confondaient l'assiette *individuelle* d'un héritier (nette de son propre abattement) avec l'assiette
+du cas dans son ensemble ; voir la note ajoutée à `eval/cases/05-donation-12-ans.md` et
+`06-donation-16-ans.md`. `abattement_residuel` (par héritier) a été précisé de la même façon : net des
+seules donations déjà rappelées, jamais de la transmission en cours elle-même — corrigé sur les cas
+01 à 04 et 10, voir la note ajoutée à `eval/cases/01-socle.md`.
+
+Deux citations d'article codées en dur pendant l'écriture de R2 se sont révélées **fausses** à la
+vérification (pas seulement absentes du référentiel) : « C. civ. art. 768 » (option de l'héritier,
+sans rapport avec le calcul de l'actif net) et « C. civ. art. 815 » (droit de sortir de l'indivision,
+sans rapport avec la valorisation d'une part) — détectées en construisant `test_tracabilite.py`, pas
+par une relecture juridique a priori. Corrigées : la ligne « actif net » cite désormais l'art. 922
+(dont elle est la composante de départ) et la ligne « part brute » reprend le `fondement_article` que
+R1 a déjà établi pour cet héritier, plutôt que d'inventer une référence indépendante.
 
 **Tests**
-- `tests/eval/test_golden_set.py` — ⭐ **les 15 cas au centime**, exécutés sur le `ReferentielSnapshot`,
-  **sans aucun appel réseau** (un `conftest` interdit les sockets pendant ce test).
-- `tests/unit/test_r3_invariants.py` — hypothesis : `sum(droits_par_heritier) == total` ; un abattement
-  n'est jamais négatif ; les droits croissent (jamais ne décroissent) avec le montant rappelé ; la somme
-  des lignes d'un héritier reconstitue son montant.
-- `tests/unit/test_assurance_vie.py` — un contrat alimenté avant **et** après 70 ans se scinde exactement
-  entre 990 I et 757 B ; l'abattement de 30 500 € se répartit au prorata sur trois bénéficiaires.
-- `tests/unit/test_tracabilite.py` — ⭐ **toute** `LigneCalcul` produite par les 15 cas porte un `article`
-  **et** une `article_version` résolus dans le référentiel. Zéro exception (NFR Explicabilité).
+- [x] `tests/eval/test_golden_set.py` — ⭐ **les 9 cas au centime** (8 `verifie` + 1 `a_verifier`, cas
+  12, exclu du score tant que l'ADR-015 n'est pas confirmée — voir Q2/Q3), exécutés sur le
+  `ReferentielSnapshot`, **sans aucun appel réseau** (fixture `socket_disabled`, pytest-socket).
+- [x] `tests/unit/test_r3_invariants.py` — hypothesis : droits jamais négatifs, part taxable jamais
+  supérieure à la part brute, droits toujours arrondis au centime, droits croissants avec la part
+  reçue (barème progressif), conjoint toujours exonéré quel que soit le montant.
+- [x] `tests/unit/test_assurance_vie.py` — 990 I seul, 757 B seul (rejoint le régime successoral
+  ordinaire), taux à 31,25 % au-delà de 700 000 €, répartition égale entre plusieurs bénéficiaires,
+  classification correcte d'un bénéficiaire qui est aussi enfant du souscripteur.
+- [x] `tests/unit/test_tracabilite.py` — ⭐ **toute** `LigneCalcul` produite par les 9 cas (R2 + R3) porte
+  un `article` qui résout à une citation réelle du référentiel, avec extrait et URL non vides.
+- [x] `tests/unit/test_r2_liquidation.py` — **ajouté, non prévu nommément au plan** : deux branches que
+  les 9 cas n'exercent pas (défunt usufruitier, bien propre sous séparation de biens) et la
+  traçabilité de la ligne « part brute » vers le fondement de R1.
+- [x] `eval/harness.py` — **câblé au moteur** (était un stub d'attente depuis P1) : `poe eval` exécute
+  désormais réellement les 9 cas et produit le rapport Markdown attendu, avec code de sortie non nul
+  si un cas `verifie` s'écarte du résultat documenté.
 
-**Sortie non négociable** : `poe eval` = **15/15 au centime, zéro LLM dans le chemin**.
-C'est l'artefact de fin de semaine 6 du CDC et la validation de la thèse.
+**Sortie** : `poe eval` = **8/8 cas vérifiés au centime** (le 9ᵉ, `12-bel-enfant`, calculé et conforme à
+l'hypothèse retenue mais hors score tant que l'ADR-015 n'est pas confirmée par une lecture humaine
+directe — voir sa `note`), **zéro LLM dans le chemin**. `poe check` vert (257 tests), couverture
+`domain/` 97 % (`r2_liquidation.py` 95 %, `r3_fiscalite.py` 93 % — branches non exercées par les 9 cas :
+variante `usufruit_total`, legs d'un tiers autre que le défunt, années bissextiles du rappel fiscal).
 
 ---
 

@@ -98,6 +98,18 @@ class Donation:
     montant: Decimal
 
 
+@dataclass(frozen=True, slots=True)
+class Legs:
+    """Un legs testamentaire — une transmission hors dévolution ab intestat (ex. au bel-enfant du
+    cas 12). La rédaction de l'acte lui-même est hors périmètre (CDC §1.5, monopole du notaire) :
+    ce type ne représente que le montant déjà consenti, saisi par l'utilisateur, jamais rédigé par
+    le produit."""
+
+    consenti_par: Ref
+    consenti_a: Ref
+    montant: Decimal
+
+
 @dataclass(frozen=True)
 class FamilyGraph:
     """Le graphe familial complet d'un cas. Immuable — toute méthode qui en dériverait une
@@ -116,6 +128,7 @@ class FamilyGraph:
     liens_pacs: tuple[LienPacs, ...] = ()
     biens: tuple[Bien, ...] = ()
     donations: tuple[Donation, ...] = ()
+    legs: tuple[Legs, ...] = ()
     contrats: tuple[Contrat, ...] = ()
 
     def __post_init__(self) -> None:

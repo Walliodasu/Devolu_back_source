@@ -1,0 +1,535 @@
+"""R3 — le résolveur fiscal. Aucun LLM ici. Produit les droits dus par bénéficiaire, chaque
+`LigneCalcul` portant sa référence d'article (NFR Explicabilité, CDC §2.7).
+
+Trois sources de transmission, traitées séparément puis combinées (décision D6 : l'assurance-vie
+« suit sa propre chaîne », hors succession) :
+1. les héritiers civils (dévolution R1 + masse partageable R2) ;
+2. les legs testamentaires (`EntreeCas.legs`, hors dévolution ab intestat — cas 12) ;
+3. les bénéficiaires d'assurance-vie (`EntreeCas.contrats`, art. 990 I / 757 B).
+
+Les deux premières partagent le même mécanisme (abattement lié au lien de parenté, rappel fiscal
+des quinze ans, barème progressif) via `_calculer_droits_transmission` ; l'assurance-vie a son
+propre calcul, sui generis, pour la part qui relève de l'art. 990 I — la part qui relève de
+l'art. 757 B, elle, rejoint ce même mécanisme une fois son propre abattement déduit (le texte le
+prévoit explicitement : l'excédent est « ajouté aux autres biens du défunt »).
+
+Arrondi (décision D10) : appliqué une seule fois, sur le montant final de droits dus par
+bénéficiaire — jamais tranche par tranche. Les `LigneCalcul` intermédiaires portent donc leur
+valeur exacte, non arrondie : arrondir chaque tranche puis sommer les arrondis peut diverger du
+résultat obtenu en arrondissant une fois la somme exacte, et l'art. 990 I introduit un taux à
+quatre décimales (31,25 %) qui rend cet écart possible dès qu'un montant n'est pas rond.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP, Decimal
+
+from devolu.domain.case.models import Contrat, FamilyGraph, Prime
+from devolu.domain.referentiel.models import Bareme, RegleArrondi
+from devolu.domain.resolvers.r1_devolution import DevolutionVariante
+from devolu.domain.resolvers.r2_liquidation import Liquidation
+from devolu.domain.trace import LigneCalcul
+from devolu.domain.values import Ref
+from devolu.ports.referentiel import ReferentielReader
+
+_MODES_ARRONDI = {
+    "half_up": ROUND_HALF_UP,
+    "half_even": ROUND_HALF_EVEN,
+    "down": ROUND_DOWN,
+    "up": ROUND_UP,
+}
+
+_AGE_SEUIL_ASSURANCE_VIE = 70
+
+
+@dataclass(frozen=True, slots=True)
+class DroitsHeritier:
+    heritier_ref: Ref
+    lien_parente: str
+    part_brute: Decimal
+    abattement_residuel: Decimal
+    part_taxable: Decimal
+    droits_dus: Decimal
+    lignes: tuple[LigneCalcul, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Fiscalite:
+    # Base fiscale du cas (art. 784) : actif net + donations rappelables (< 15 ans) + legs — avant
+    # tout abattement individuel. Distincte de `MasseCivile.total` (art. 922, R2) : celle-ci réunit
+    # *toutes* les donations sans limite de temps et sert la réserve, pas la fiscalité (D6).
+    assiette_fiscale: Decimal
+    par_heritier: tuple[DroitsHeritier, ...]
+    total: Decimal
+    lignes: tuple[LigneCalcul, ...]
+
+
+def _arrondir(montant: Decimal, regle: RegleArrondi) -> Decimal:
+    return montant.quantize(regle.unite, rounding=_MODES_ARRONDI[regle.mode])
+
+
+def _appliquer_bareme(
+    assiette: Decimal, bareme: Bareme, as_of: date
+) -> tuple[Decimal, list[LigneCalcul]]:
+    """Le barème progressif, tranche par tranche, chaque tranche produisant sa `LigneCalcul` (CDC
+    §2.7) — valeurs exactes, non arrondies (voir docstring du module : un seul point d'arrondi, en
+    aval). `assiette` est déjà nette d'abattement."""
+    if assiette <= 0:
+        return Decimal("0"), []
+    lignes: list[LigneCalcul] = []
+    total = Decimal("0")
+    for tranche in sorted(bareme.tranches, key=lambda t: t.rang):
+        if assiette <= tranche.borne_inf:
+            break
+        haut = assiette if tranche.borne_sup is None else min(assiette, tranche.borne_sup)
+        montant_tranche = haut - tranche.borne_inf
+        if montant_tranche <= 0:
+            continue
+        droits_tranche = montant_tranche * tranche.taux
+        total += droits_tranche
+        borne_sup_texte = str(tranche.borne_sup) if tranche.borne_sup is not None else "∞"
+        pct = tranche.taux * 100
+        lignes.append(
+            LigneCalcul(
+                libelle=f"Tranche {tranche.borne_inf} - {borne_sup_texte} € a {pct}%",
+                montant=droits_tranche,
+                operation="tranche",
+                article=bareme.article_code,
+                article_version=as_of,
+                detail=f"{montant_tranche} € x {tranche.taux}",
+            )
+        )
+    return total, lignes
+
+
+def _rappelable(date_donation: date, as_of: date) -> bool:
+    """Une donation est rappelable si elle date de moins de quinze ans (CGI art. 784) : le jour
+    même des quinze ans, elle cesse de l'être (ADR-012 : « au-delà de quinze ans » est inclusif de
+    ce jour)."""
+    try:
+        limite = date_donation.replace(year=date_donation.year + 15)
+    except ValueError:
+        # 29 février dont l'année +15 n'est pas bissextile — même convention que age_revolu.
+        limite = date_donation.replace(year=date_donation.year + 15, day=28)
+    return as_of < limite
+
+
+def classifier_lien_parente(graphe: FamilyGraph, donateur: Ref, beneficiaire: Ref) -> str:
+    """Détermine le lien de parenté entre `donateur` et `beneficiaire` pour la recherche
+    d'abattement/barème — utilisé pour les legs et les bénéficiaires d'assurance-vie, qui
+    n'arrivent pas déjà étiquetés par R1 (contrairement aux héritiers civils, dont le
+    `lien_parente` est fixé par la dévolution elle-même).
+
+    Périmètre du POC : seuls enfant, conjoint et partenaire de PACS sont distingués ; tout le
+    reste retombe sur `"autre"` (non-parent, 60 % dès le premier euro) — frère/sœur, neveu/nièce
+    et parent éloigné ne sont exercés par aucun des 9 cas et attendent une extension du
+    classificateur plutôt qu'une tentative de deviner un degré non testé."""
+    if beneficiaire in graphe.enfants_de.get(donateur, ()):
+        return "enfant"
+    lien_conjoint = graphe.conjoint_de(donateur)
+    if lien_conjoint is not None and beneficiaire in (lien_conjoint.epoux_a, lien_conjoint.epoux_b):
+        return "conjoint"
+    if graphe.partenaire_pacs_de(donateur) == beneficiaire:
+        return "partenaire_pacs"
+    return "autre"
+
+
+def _calculer_droits_transmission(
+    graphe: FamilyGraph,
+    donateur: Ref,
+    beneficiaire: Ref,
+    lien_parente: str,
+    part_brute: Decimal,
+    as_of: date,
+    ref: ReferentielReader,
+    arrondi: RegleArrondi,
+) -> DroitsHeritier:
+    """Le calcul partagé par les héritiers civils, les legs et la fraction d'assurance-vie qui
+    rejoint le régime successoral ordinaire (art. 757 B, une fois son propre abattement déduit) :
+    exonération totale, sinon abattement (cumulé avec le handicap le cas échéant), rappel fiscal
+    des donations antérieures de moins de quinze ans (ADR-012 : sur l'abattement *et* les
+    tranches), puis barème progressif.
+    """
+    exoneration = ref.exoneration(lien_parente, as_of)
+    if exoneration is not None:
+        ligne = LigneCalcul(
+            libelle=exoneration.libelle,
+            montant=Decimal("0"),
+            operation="exoneration",
+            article=exoneration.article_code,
+            article_version=as_of,
+            detail=f"{beneficiaire} est exonéré de droits de succession ({lien_parente}).",
+        )
+        return DroitsHeritier(
+            heritier_ref=beneficiaire,
+            lien_parente=lien_parente,
+            part_brute=part_brute,
+            # Rien n'est consommé : la totalité de la part échappe à l'impôt (pas seulement à un
+            # abattement théorique) — voir eval/cases/01-socle.json, conjoint exonéré.
+            abattement_residuel=part_brute,
+            part_taxable=Decimal("0"),
+            droits_dus=Decimal("0"),
+            lignes=(ligne,),
+        )
+
+    abattement = ref.abattement(lien_parente, as_of)
+    abattement_theorique = abattement.montant if abattement is not None else Decimal("0")
+    lignes: list[LigneCalcul] = [
+        LigneCalcul(
+            libelle=f"Abattement théorique ({lien_parente})",
+            montant=abattement_theorique,
+            operation="abattement",
+            article=abattement.article_code if abattement is not None else "—",
+            article_version=as_of,
+            detail=f"Abattement applicable au lien {lien_parente!r}",
+        )
+    ]
+
+    personne = graphe.personnes.get(beneficiaire)
+    if (
+        personne is not None
+        and personne.handicap
+        and abattement is not None
+        and "abattement_handicap" in abattement.cumulable_avec
+    ):
+        abattement_handicap = ref.abattement("handicap", as_of)
+        if abattement_handicap is not None:
+            abattement_theorique += abattement_handicap.montant
+            lignes.append(
+                LigneCalcul(
+                    libelle="Abattement handicap (cumulable)",
+                    montant=abattement_handicap.montant,
+                    operation="abattement",
+                    article=abattement_handicap.article_code,
+                    article_version=as_of,
+                    detail=f"Cumulable avec l'abattement {lien_parente!r} (art. 779, II).",
+                )
+            )
+
+    bareme = ref.bareme(lien_parente, as_of)
+    donations_beneficiaire = [
+        d for d in graphe.donations if d.consentie_par == donateur and d.consentie_a == beneficiaire
+    ]
+    donations_rappelables = [d for d in donations_beneficiaire if _rappelable(d.date, as_of)]
+    montant_rappele = sum((d.montant for d in donations_rappelables), start=Decimal("0"))
+
+    if montant_rappele > 0:
+        for donation in donations_rappelables:
+            lignes.append(
+                LigneCalcul(
+                    libelle=f"Donation du {donation.date.isoformat()} rappelée (< 15 ans)",
+                    montant=donation.montant,
+                    operation="rappel",
+                    article="CGI art. 784",
+                    article_version=as_of,
+                    detail=f"Donation {donation.ref} — fenêtre glissante de 15 ans, non écoulée.",
+                )
+            )
+        abattement_residuel = max(abattement_theorique - montant_rappele, Decimal("0"))
+        lignes.append(
+            LigneCalcul(
+                libelle="Abattement résiduel (théorique - donations rappelées)",
+                montant=abattement_residuel,
+                operation="rappel",
+                article="CGI art. 784",
+                article_version=as_of,
+                detail=f"{abattement_theorique} € - {montant_rappele} €",
+            )
+        )
+        assiette_cumulee = max(montant_rappele + part_brute - abattement_theorique, Decimal("0"))
+        droits_globaux, lignes_globales = _appliquer_bareme(assiette_cumulee, bareme, as_of)
+        lignes.append(
+            LigneCalcul(
+                libelle="Assiette cumulée (donations rappelées + part actuelle - abattement), "
+                "taxée depuis la tranche 0",
+                montant=assiette_cumulee,
+                operation="rappel",
+                article="CGI art. 784",
+                article_version=as_of,
+                detail=f"{montant_rappele} € + {part_brute} € - {abattement_theorique} €",
+            )
+        )
+        lignes.extend(lignes_globales)
+        assiette_donation_seule = max(montant_rappele - abattement_theorique, Decimal("0"))
+        droits_deja_dus, _ = _appliquer_bareme(assiette_donation_seule, bareme, as_of)
+        lignes.append(
+            LigneCalcul(
+                libelle="Droits déjà dus sur les donations rappelées seules (crédit)",
+                montant=droits_deja_dus,
+                operation="rappel",
+                article="CGI art. 784",
+                article_version=as_of,
+                detail=f"Barème appliqué à {assiette_donation_seule} € (donations - abattement).",
+            )
+        )
+        droits_dus_brut = droits_globaux - droits_deja_dus
+        lignes.append(
+            LigneCalcul(
+                libelle="Droits dus aujourd'hui (droits sur assiette cumulée - déjà dus)",
+                montant=_arrondir(droits_dus_brut, arrondi),
+                operation="rappel",
+                article="CGI art. 784",
+                article_version=as_of,
+                detail=f"{droits_globaux} € - {droits_deja_dus} €",
+            )
+        )
+        part_taxable = max(part_brute - abattement_residuel, Decimal("0"))
+        droits_dus = _arrondir(droits_dus_brut, arrondi)
+    else:
+        abattement_residuel = abattement_theorique
+        part_taxable = max(part_brute - abattement_theorique, Decimal("0"))
+        droits_dus_brut, lignes_tranches = _appliquer_bareme(part_taxable, bareme, as_of)
+        lignes.extend(lignes_tranches)
+        droits_dus = _arrondir(droits_dus_brut, arrondi)
+
+    return DroitsHeritier(
+        heritier_ref=beneficiaire,
+        lien_parente=lien_parente,
+        part_brute=part_brute,
+        abattement_residuel=abattement_residuel,
+        part_taxable=part_taxable,
+        droits_dus=droits_dus,
+        lignes=tuple(lignes),
+    )
+
+
+def _apres_70(prime: Prime) -> bool:
+    return prime.age_souscripteur_au_versement >= _AGE_SEUIL_ASSURANCE_VIE
+
+
+def _droits_assurance_vie_contrat(
+    graphe: FamilyGraph,
+    contrat: Contrat,
+    as_of: date,
+    ref: ReferentielReader,
+    arrondi: RegleArrondi,
+) -> list[DroitsHeritier]:
+    """Éclate un contrat entre les articles 990 I (primes avant 70 ans, par bénéficiaire) et 757 B
+    (primes après 70 ans, abattement global réparti au prorata) — un même contrat peut relever des
+    deux à la fois (cas 09). Répartition égale entre bénéficiaires (limite POC documentée dans
+    `eval/schema.py`, `Contrat.beneficiaires` — aucune quote-part explicite par bénéficiaire).
+
+    La fraction 757 B qui excède son propre abattement rejoint le régime successoral ordinaire du
+    bénéficiaire (le texte le prévoit explicitement) — elle repasse donc par
+    `_calculer_droits_transmission`, avec son propre abattement de ligne directe/conjoint/etc.
+    """
+    n_beneficiaires = len(contrat.beneficiaires)
+    if n_beneficiaires == 0:
+        return []
+
+    total_avant_70 = sum(
+        (p.montant for p in contrat.primes if not _apres_70(p)), start=Decimal("0")
+    )
+    total_apres_70 = sum((p.montant for p in contrat.primes if _apres_70(p)), start=Decimal("0"))
+
+    abattement_990i = ref.abattement("assurance_vie_990i", as_of)
+    bareme_990i = ref.bareme("assurance_vie_990i", as_of)
+    abattement_757b = ref.abattement("assurance_vie_757b", as_of)
+
+    resultats: list[DroitsHeritier] = []
+    for beneficiaire in contrat.beneficiaires:
+        lignes: list[LigneCalcul] = []
+        part_990i = Decimal("0")
+        taxable_990i = Decimal("0")
+        droits_990i_brut = Decimal("0")
+        abattement_990i_montant = Decimal("0")
+        residuel_990i = Decimal("0")
+
+        if total_avant_70 > 0 and abattement_990i is not None:
+            part_990i = total_avant_70 / n_beneficiaires
+            abattement_990i_montant = abattement_990i.montant
+            residuel_990i = max(abattement_990i_montant - part_990i, Decimal("0"))
+            taxable_990i = max(part_990i - abattement_990i_montant, Decimal("0"))
+            lignes.append(
+                LigneCalcul(
+                    libelle="Primes versées avant 70 ans (art. 990 I)",
+                    montant=part_990i,
+                    operation="constat",
+                    article=abattement_990i.article_code,
+                    article_version=as_of,
+                    detail=f"{total_avant_70} € / {n_beneficiaires} bénéficiaire(s)",
+                )
+            )
+            lignes.append(
+                LigneCalcul(
+                    libelle="Abattement art. 990 I (par bénéficiaire)",
+                    montant=abattement_990i_montant,
+                    operation="abattement",
+                    article=abattement_990i.article_code,
+                    article_version=as_of,
+                    detail="152 500 € par bénéficiaire, indépendant du lien de parenté.",
+                )
+            )
+            droits_990i_brut, lignes_990i = _appliquer_bareme(taxable_990i, bareme_990i, as_of)
+            lignes.extend(lignes_990i)
+
+        part_757b = Decimal("0")
+        taxable_757b = Decimal("0")
+        abattement_757b_prorata = Decimal("0")
+        residuel_757b = Decimal("0")
+        droits_757b_transmission: DroitsHeritier | None = None
+
+        if total_apres_70 > 0 and abattement_757b is not None:
+            part_757b = total_apres_70 / n_beneficiaires
+            abattement_757b_prorata = abattement_757b.montant / n_beneficiaires
+            residuel_757b = max(abattement_757b_prorata - part_757b, Decimal("0"))
+            taxable_757b = max(part_757b - abattement_757b_prorata, Decimal("0"))
+            lignes.append(
+                LigneCalcul(
+                    libelle="Primes versées après 70 ans (art. 757 B)",
+                    montant=part_757b,
+                    operation="constat",
+                    article=abattement_757b.article_code,
+                    article_version=as_of,
+                    detail=f"{total_apres_70} € / {n_beneficiaires} bénéficiaire(s)",
+                )
+            )
+            lignes.append(
+                LigneCalcul(
+                    libelle="Abattement art. 757 B (global, réparti au prorata)",
+                    montant=abattement_757b_prorata,
+                    operation="abattement",
+                    article=abattement_757b.article_code,
+                    article_version=as_of,
+                    detail=f"30 500 € / {n_beneficiaires} bénéficiaire(s) de ce contrat.",
+                )
+            )
+            lien = classifier_lien_parente(graphe, contrat.souscripteur, beneficiaire)
+            droits_757b_transmission = _calculer_droits_transmission(
+                graphe, contrat.souscripteur, beneficiaire, lien, taxable_757b, as_of, ref, arrondi
+            )
+            lignes.append(
+                LigneCalcul(
+                    libelle=(
+                        f"Fraction taxable 757 B ({taxable_757b} €), rejoint le régime "
+                        "successoral ordinaire du bénéficiaire"
+                    ),
+                    montant=taxable_757b,
+                    operation="constat",
+                    article="CGI art. 757 B",
+                    article_version=as_of,
+                    detail="« ajoutée aux autres biens du défunt reçus par le bénéficiaire ».",
+                )
+            )
+            lignes.extend(droits_757b_transmission.lignes)
+
+        droits_757b_final = (
+            droits_757b_transmission.droits_dus
+            if droits_757b_transmission is not None
+            else Decimal("0")
+        )
+        lien_final = (
+            droits_757b_transmission.lien_parente
+            if droits_757b_transmission is not None
+            else classifier_lien_parente(graphe, contrat.souscripteur, beneficiaire)
+        )
+
+        resultats.append(
+            DroitsHeritier(
+                heritier_ref=beneficiaire,
+                lien_parente=f"bénéficiaire assurance-vie ({lien_final})",
+                part_brute=part_990i + part_757b,
+                abattement_residuel=residuel_990i + residuel_757b,
+                part_taxable=taxable_990i + taxable_757b,
+                droits_dus=_arrondir(droits_990i_brut, arrondi) + droits_757b_final,
+                lignes=tuple(lignes),
+            )
+        )
+    return resultats
+
+
+def _assiette_fiscale(
+    graphe: FamilyGraph, defunt: Ref, as_of: date, actif_net: Decimal
+) -> tuple[Decimal, list[LigneCalcul]]:
+    """La base fiscale du cas (CGI art. 784) : l'actif net successoral, augmenté des donations
+    rappelables (< 15 ans) et des legs — avant tout abattement individuel. Symétrique de
+    `MasseCivile.total` (art. 922, R2), mais bornée par la fenêtre de quinze ans du rappel fiscal
+    plutôt que sans limite (D6) ; les legs y entrent (ils sont fiscalement transmis) alors qu'ils
+    n'entrent pas dans la masse civile (hors périmètre POC pour le calcul de la réserve, voir
+    `domain.case.models.Legs`)."""
+    donations_rappelables = sum(
+        (
+            d.montant
+            for d in graphe.donations
+            if d.consentie_par == defunt and _rappelable(d.date, as_of)
+        ),
+        start=Decimal("0"),
+    )
+    legs_montant = sum(
+        (legs.montant for legs in graphe.legs if legs.consenti_par == defunt), start=Decimal("0")
+    )
+    total = actif_net + donations_rappelables + legs_montant
+    lignes = [
+        LigneCalcul(
+            libelle="Assiette fiscale (actif net + donations rappelables + legs)",
+            montant=total,
+            operation="constat",
+            article="CGI art. 784",
+            article_version=as_of,
+            detail=(
+                f"{actif_net} € + {donations_rappelables} € (donations < 15 ans) + "
+                f"{legs_montant} € (legs)"
+            ),
+        )
+    ]
+    return total, lignes
+
+
+def calculer_droits(
+    graphe: FamilyGraph,
+    defunt: Ref,
+    as_of: date,
+    ref: ReferentielReader,
+    variante: DevolutionVariante | None = None,
+    liquidation: Liquidation | None = None,
+) -> Fiscalite:
+    """Calcule les droits dus par bénéficiaire, toutes sources confondues. `variante`/`liquidation`
+    sont `None` quand le cas ne comporte aucune dévolution civile résolue (ex. cas 09, 12 : un
+    contrat d'assurance-vie ou un legs isolés — voir décision D6, l'assurance-vie ne dépend jamais
+    d'une dévolution civile pour exister)."""
+    arrondi = ref.regle_arrondi("droits_succession", as_of)
+    resultats: list[DroitsHeritier] = []
+
+    if variante is not None and liquidation is not None:
+        for heritier in variante.heritiers:
+            if heritier.demembrement == "usufruit_total":
+                continue  # aucune part de capital à taxer — voir r2_liquidation.liquider
+            part_brute = liquidation.parts_brutes.get(heritier.ref, Decimal("0"))
+            resultats.append(
+                _calculer_droits_transmission(
+                    graphe,
+                    defunt,
+                    heritier.ref,
+                    heritier.lien_parente,
+                    part_brute,
+                    as_of,
+                    ref,
+                    arrondi,
+                )
+            )
+
+    for legs in graphe.legs:
+        if legs.consenti_par != defunt:
+            continue
+        lien = classifier_lien_parente(graphe, defunt, legs.consenti_a)
+        resultats.append(
+            _calculer_droits_transmission(
+                graphe, defunt, legs.consenti_a, lien, legs.montant, as_of, ref, arrondi
+            )
+        )
+
+    for contrat in graphe.contrats:
+        resultats.extend(_droits_assurance_vie_contrat(graphe, contrat, as_of, ref, arrondi))
+
+    actif_net = liquidation.masse_civile.actif_net if liquidation is not None else Decimal("0")
+    assiette, lignes_assiette = _assiette_fiscale(graphe, defunt, as_of, actif_net)
+
+    total = sum((r.droits_dus for r in resultats), start=Decimal("0"))
+    return Fiscalite(
+        assiette_fiscale=assiette,
+        par_heritier=tuple(resultats),
+        total=total,
+        lignes=tuple(lignes_assiette),
+    )

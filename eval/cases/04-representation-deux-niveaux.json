@@ -95,7 +95,7 @@
         "heritier_ref": "alice",
         "lien_parente": "enfant",
         "part_brute": "400000",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "300000",
         "droits_dus": "58194.35",
         "lignes": [
@@ -130,7 +130,7 @@
         "heritier_ref": "nina",
         "lien_parente": "arrière-petit-enfant (représentation à 2 niveaux)",
         "part_brute": "200000",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "100000",
         "droits_dus": "18194.35",
         "lignes": [
@@ -165,7 +165,7 @@
         "heritier_ref": "leo",
         "lien_parente": "arrière-petit-enfant (représentation à 2 niveaux)",
         "part_brute": "200000",
-        "abattement_residuel": "0",
+        "abattement_residuel": "100000",
         "part_taxable": "100000",
         "droits_dus": "18194.35",
         "lignes": [

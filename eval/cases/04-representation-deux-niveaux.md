@@ -54,6 +54,9 @@ Nina / Léo : taxable = 200 000 − 100 000 = 100 000 €
 
 **Total des droits** : 58 194,35 + 18 194,35 × 2 = **94 583,05 €**.
 
+**Abattement résiduel** : 100 000 € pour Alice, Nina et Léo, y compris par représentation à deux
+niveaux (convention détaillée au cas 01 — net des seules donations rappelées, aucune ici).
+
 ## Vérification
 
 Recalculé deux fois à quelques jours d'intervalle en repartant des articles, conformément à la

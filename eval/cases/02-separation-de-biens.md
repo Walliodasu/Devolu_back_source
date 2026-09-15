@@ -42,6 +42,9 @@ part taxable = 375 000 − 100 000 = 275 000 €
 
 **Total des droits** : 53 194,35 € × 2 = **106 388,70 €**.
 
+**Abattement résiduel** : 100 000 € pour Alice et Bruno (convention détaillée au cas 01 — net des
+seules donations rappelées, aucune ici, jamais net de la transmission en cours).
+
 ## Vérification et comparaison
 
 ```
