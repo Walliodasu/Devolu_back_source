@@ -5,6 +5,12 @@
 # sont ajoutés quand leur contenu existe réellement, plutôt que déclarés maintenant pour rester
 # rouges par construction. `test-eval` valide le SCHÉMA des 9 cas (P1) ; l'exécution réelle du
 # jeu de référence contre un moteur (`poe eval`) reste un stub jusqu'à la phase P4.
+#
+# `DEVOLU_MILLESIME_REFERENTIEL` sur `test-unit`/`test-eval` : constaté sans effet réel pour
+# l'instant par la vérification indépendante de la phase P0 — `tests/conftest.py` purge toutes
+# les variables `DEVOLU_*` avant chaque test (isolation voulue), et aucun test actuel ne construit
+# `Settings()` à partir de l'environnement réel. Conservée pour le jour où un test le fera
+# (à partir de P3+), plutôt que retirée puis oubliée.
 
 name: CI
 

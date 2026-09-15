@@ -41,3 +41,20 @@ def test_readyz_signale_redis_indisponible_sans_planter(settings_test: Settings)
 
     assert reponse.status_code == 200
     assert reponse.json()["composants"]["redis"] in {"ok", "indisponible"}
+
+
+def test_readyz_survit_a_une_dsn_redis_malformee() -> None:
+    """`Redis.from_url()` lève un `ValueError` — pas un `redis.RedisError` — sur une DSN dont le
+    schéma est invalide, avant même toute tentative réseau. Régression trouvée par la vérification
+    indépendante de la phase P0 : sans ce cas, `/readyz` plantait en 500 au lieu de répondre
+    proprement "indisponible"."""
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        millesime_referentiel="2026-09-15",
+        redis_dsn="ceci-nest-pas-une-dsn-valide",
+    )
+
+    reponse = _client(settings).get("/readyz")
+
+    assert reponse.status_code == 200
+    assert reponse.json()["composants"]["redis"] == "indisponible"
