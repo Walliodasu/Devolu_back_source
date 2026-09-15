@@ -90,7 +90,7 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 | Phase | Contenu | Lot de rattachement | Durée |
 |---|---|---|---|
 | **P0** ✅ | Socle 0 € : `uv`, `poe`, `ruff`, `mypy --strict`, `compose.yaml` (redis), `Dockerfile`, CI, erreurs RFC 9457, `/healthz` | L0 entier | 3 j — **fait** |
-| **P1** | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. |
+| **P1** ✅ | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. — **fait** |
 | **P2** | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. |
 | **P3** | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j |
 | **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. |
@@ -323,40 +323,55 @@ Redis. CI non encore exécutée sur GitHub (le dépôt n'a pas encore de remote 
 
 ---
 
-## L1 — Jeu de référence et harnais d'évaluation · ~1,5 semaine ⚠️ goulot
+## L1 — Jeu de référence et harnais d'évaluation · ~1,5 semaine ⚠️ goulot — ✅ FAIT (phase P1, 2026-09-15)
 
 **Objectif** : construire la mesure **avant** le moteur. C'est la semaine 1 du CDC et son *seul point de
 non-retour* : « si tu n'y arrives pas, tu ne peux pas construire le moteur ».
 
-> ⚠️ **Ce lot est juridique, pas technique.** Le code ci-dessous se fait en deux jours ; les 15 cas
-> demandent une lecture des textes. Voir §7 Q2.
+> ⚠️ **Ce lot était juridique, pas technique.** Confirmé à l'usage : la recherche (Légifrance, JORF,
+> Assemblée nationale) a pris l'essentiel du temps, le code une fraction.
 
-- [ ] **Ficher les articles**, Légifrance en main, en notant pour chacun sa version en vigueur et sa date
-      d'effet : CGI 669, 750 ter, 757 B, 777, 779, 784, 788, 790 G, 990 I ; C. civ. 720→767 et 912→930.
-- [ ] **Trancher les quatre points ouverts** relevés en §1, texte à l'appui, et consigner la réponse dans
-      `docs/adr/` : (a) le rappel consomme-t-il les tranches en plus de l'abattement (art. 784 al. 3) ?
-      (b) quelle masse pour la réserve (art. 922) ? (c) bornes exactes du barème de l'art. 669 en âge
-      **révolu** ? (d) **l'article 788 III bis existe-t-il réellement dans sa version promulguée** — le CDC
-      lui-même signale deux sources contradictoires et impose la vérification (annexe B, note finale).
-- [ ] `eval/schema.py` — `class CasEval(BaseModel)` : `id`, `libelle`, `famille: Literal["socle","regime",
-      "representation","rappel","assurance_vie","demembrement","recomposee","collateral","handicap"]`,
-      `entree: SimulationRequest`, `as_of: date`, `attendu: {devolution, masse_civile, assiette_fiscale,
-      droits_par_heritier, total}`, `sources: list[str]`, `methode_verification: Literal["simulateur",
-      "bofip","calcul_manuel"]`, `echec_attendu_baselines: str`.
-- [ ] `eval/cases/` — **les 15 cas de l'annexe A**, JSON versionné, résultats calculés à la main.
-      Cas 01→05 vérifiés contre deux simulateurs gratuits concordants (oracle de calibration) ;
-      06→15 contre les exemples chiffrés du BOFiP ; les cas 04, 09 et 12 **recalculés deux fois à quelques
-      jours d'intervalle** (méthode imposée au CDC §2.9).
-- [ ] `eval/harness.py` — `def executer(cas, moteur) -> RapportEval`. Métriques du CDC §2.9 : exactitude
-      des droits **au centime**, exactitude des quotes-parts, précision des citations, taux d'affirmations
-      non sourcées, questions d'élicitation inutiles, configurations non gérées correctement signalées.
-      Sortie : un tableau Markdown collable dans le README.
+- [x] **Articles fichés** dans `docs/referentiel-articles.md` — Code civil 734, 751-753, 757, 796-0 bis,
+      913, 913-1, 914-1, 922, 1401, 1536 ; CGI 669, 777, 779, 784, 788 (III et IV), 757 B, 990 I. Chacun
+      vérifié sur Légifrance le 2026-09-15 (au moins deux identifiants `LEGIARTI` pour les points sensibles),
+      avec recoupement BOFiP/Doctrine.fr/vLex. **Écart assumé** : 750 ter (territorialité) et 790 G (dons
+      familiaux de sommes d'argent) non fichés — hors périmètre des 9 cas retenus, à faire si le périmètre
+      s'étend (cas 07/11/13/14/15).
+- [x] **Les quatre points ouverts tranchés**, chacun avec sa propre ADR (et non un paragraphe de ce
+      fichier, pour qu'ils survivent aux futures réécritures de ce plan) :
+      **ADR-012** (a) — le rappel de l'art. 784 consomme bien les tranches, pas seulement l'abattement
+      (texte : « inclus dans les tranches les plus élevées »).
+      **ADR-013** (b) — la masse de la réserve (art. 922 C. civ.) réunit fictivement *toutes* les donations,
+      sans la limite de quinze ans du rappel fiscal — deux fenêtres temporelles réellement différentes.
+      **ADR-014** (c) — le barème de l'art. 669 s'exprime en âge *révolu* (on change de tranche le jour même
+      de l'anniversaire, pas la veille).
+      **ADR-015** (d) — ⚠️ **l'article 788 III bis n'est pas retenu comme étant en vigueur**, à l'inverse de
+      la conclusion du CDC lui-même : quatre sources primaires/quasi-primaires concordantes (Légifrance ×2,
+      Doctrine.fr, vLex, texte intégral du JO) n'en montrent pas trace, malgré l'adoption de l'amendement en
+      première lecture. Marqué **confiance moyenne** — vérification humaine directe encore recommandée avant
+      tout usage public de ce point précis (voir l'ADR pour le protocole exact).
+- [x] `eval/schema.py` — `CasEval` autonome (pas encore `SimulationRequest`, qui n'existe qu'en P5 — voir
+      la note du module sur l'ordre de dépendance), avec `EntreeCas`, `ResultatAttendu`, et un champ
+      `statut: Literal["verifie","a_verifier"]` + `note` (obligatoire si `a_verifier`) qui n'était pas prévu
+      au plan initial : ajouté pour appliquer la méthode retenue en réponse à Q2 (un cas incertain ne compte
+      pas dans le score tant qu'il n'est pas confirmé).
+- [x] `eval/cases/` — **9 cas sur les 15 de l'annexe A** (périmètre POC, voir §0 ter) : 01, 02, 03, 04, 05,
+      06, 09, 10, 12. Chacun avec son couple `<id>.json` (calculable) + `<id>.md` (feuille de calcul
+      lisible). Calculs produits par un calculateur Python indépendant et jetable (`Decimal`/`Fraction`
+      exacts), transcrits ensuite — pas de calcul mental. Vérifications croisées internes : l'écart cas
+      05/06 (16 000 €) égale exactement `80 000 € × 20 %` ; l'écart du cas 12 (8 602,80 €) est du même ordre
+      que les « plus de 8 500 € » cités en ouverture du CDC. **Écart assumé** : cas 07, 08, 11, 13, 14, 15
+      non produits (périmètre POC, voir §0 ter) ; cas 12 marqué `a_verifier` (voir ADR-015).
+- [x] `eval/harness.py` — stub mis à jour : charge et valide déjà les 9 cas (`charger_cas()`), mais
+      l'exécution contre un moteur reste un stub jusqu'à P4 (aucun résolveur n'existe encore).
 
-**Tests** : `tests/eval/test_schema.py` — les 15 cas valident le schéma, `id` uniques, **chaque `attendu`
-porte au moins une source**, chaque `entree` est un `SimulationRequest` valide (donc le contrat d'API est
-déjà exercé par le jeu de référence).
-**Sortie** : `poe eval` produit un rapport avec **0 cas résolu** — la ligne de base est posée, et le contrat
-d'entrée de l'API est figé par l'usage avant d'être écrit.
+**Tests (17 nouveaux, tous verts)** : `tests/eval/test_schema.py` — les 9 cas valident le schéma, `id`
+uniques, chaque `attendu` porte au moins une source, **chaque cas a sa feuille de calcul** (`<id>.md`,
+sinon le test échoue), les cas `a_verifier` portent une `note`, les familles annoncées au plan sont
+couvertes, et le JSON brut ne contient jamais un flottant pour une quote-part (garde-fou sur ADR-004,
+vérifié au niveau du fichier et pas seulement du type Python).
+**Sortie** : `poe eval` charge et valide les 9 cas puis échoue proprement, faute de moteur — la ligne de
+base est posée. Le contrat d'entrée (`EntreeCas`) est figé par l'usage avant que l'API (P5) ne soit écrite.
 
 ---
 

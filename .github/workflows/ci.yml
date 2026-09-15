@@ -1,9 +1,10 @@
-# CI du backend Dévolu — socle P0.
+# CI du backend Dévolu — socle P0 + jeu de référence P1.
 #
 # Volontairement incomplet par rapport au plan final (.claude/TODO.md, L0) : les jobs
-# `test-integration` (nécessite Neo4j, phase P5), `openapi` (nécessite l'API de calcul, phase P5)
-# et `eval` (nécessite le jeu de référence, phase P1) sont ajoutés quand leur contenu existe
-# réellement, plutôt que déclarés maintenant pour rester rouges par construction.
+# `test-integration` (nécessite Neo4j, phase P5) et `openapi` (nécessite l'API de calcul, phase P5)
+# sont ajoutés quand leur contenu existe réellement, plutôt que déclarés maintenant pour rester
+# rouges par construction. `test-eval` valide le SCHÉMA des 9 cas (P1) ; l'exécution réelle du
+# jeu de référence contre un moteur (`poe eval`) reste un stub jusqu'à la phase P4.
 
 name: CI
 
@@ -49,6 +50,19 @@ jobs:
       - run: uv python install 3.12
       - run: uv sync
       - run: uv run pytest tests/unit tests/security -v
+        env:
+          DEVOLU_MILLESIME_REFERENTIEL: "2026-09-15"
+
+  test-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          version: "latest"
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: uv run pytest tests/eval -v
         env:
           DEVOLU_MILLESIME_REFERENTIEL: "2026-09-15"
 
