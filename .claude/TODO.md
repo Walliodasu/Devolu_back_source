@@ -821,6 +821,29 @@ Régressions ajoutées : `tests/unit/test_assurance_vie.py::test_beneficiaire_75
 `tests/unit/test_classification_lien_parente.py` (4 tests, dont la reproduction exacte du legs à
 la sœur surtaxé). `poe eval` recontrôlé après correctif : toujours **8/8 au centime**, 262 tests.
 
+**Deuxième vérification indépendante** (du correctif lui-même, même prudence qu'appliquée à R1) :
+**verdict JAUNE.** Les deux défauts d'origine confirmés réellement corrigés, la citation du nouveau
+`bareme_neveu_niece` confirmée exacte, la détection demi-frère/demi-sœur confirmée correcte (même
+abattement et barème qu'un frère/sœur germain, seule la part *civile* diffère — hors périmètre
+fiscal), aucun faux positif grand-parent/petit-enfant. Mais le garde-fou du premier correctif
+sur-signalait : la condition d'enregistrement du canal 757 B testait « une prime existe après 70
+ans », pas « sa fraction taxable après abattement l'est » — asymétrique avec les deux autres
+canaux, qui eux testaient déjà un montant strictement positif. Deux scénarios pourtant
+parfaitement calculables se faisaient bloquer à tort par `ConfigurationNonGeree` : (1) une prime
+modeste après 70 ans (ex. 10 000 €, sous l'abattement de 30 500 €) combinée à une succession
+civile ordinaire — plausiblement plus fréquent en réalité que le scénario ayant révélé le défaut
+d'origine ; (2) un conjoint ou partenaire de PACS recevant par plusieurs canaux (succession civile
+et legs), scénario de planification successorale banal, alors qu'un bénéficiaire totalement
+exonéré ne consomme aucun abattement quel que soit le nombre de canaux — le garde-fou ne
+vérifiait pas l'exonération. **Corrigé** : `_droits_assurance_vie_contrat` retourne désormais,
+avec chaque résultat, si la fraction 757 B excédentaire est réellement non nulle
+(`taxable_757b > 0`) ; `calculer_droits` calcule d'abord tous les canaux puis vérifie les
+collisions sur ce signal réel (et non plus sur la simple existence d'une prime tardive), et exclut
+tout bénéficiaire exonéré (`ref.exoneration`) avant de compter un canal. Régressions ajoutées :
+`test_prime_757b_sous_labattement_ne_declenche_pas_le_garde_fou`,
+`test_conjoint_multi_canal_exonere_ne_declenche_pas_le_garde_fou`. `poe eval` recontrôlé : toujours
+**8/8 au centime**, 264 tests.
+
 ---
 
 ## L6 — R4 scénarios et API FastAPI · ~1,5 semaine

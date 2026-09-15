@@ -322,7 +322,7 @@ def _droits_assurance_vie_contrat(
     as_of: date,
     ref: ReferentielReader,
     arrondi: RegleArrondi,
-) -> list[DroitsHeritier]:
+) -> list[tuple[DroitsHeritier, bool]]:
     """Éclate un contrat entre les articles 990 I (primes avant 70 ans, par bénéficiaire) et 757 B
     (primes après 70 ans, abattement global réparti au prorata) — un même contrat peut relever des
     deux à la fois (cas 09). Répartition égale entre bénéficiaires (limite POC documentée dans
@@ -330,8 +330,11 @@ def _droits_assurance_vie_contrat(
 
     La fraction 757 B qui excède son propre abattement rejoint le régime successoral ordinaire du
     bénéficiaire (le texte le prévoit explicitement) — elle repasse donc par
-    `_calculer_droits_transmission`, avec son propre abattement de ligne directe/conjoint/etc.
-    """
+    `_calculer_droits_transmission`, avec son propre abattement de ligne directe/conjoint/etc. Le
+    booléen retourné avec chaque résultat indique si cette fraction excédentaire est réellement non
+    nulle (`taxable_757b > 0`) — c'est-à-dire si ce bénéficiaire consomme vraiment une part de
+    l'abattement successoral partagé avec les autres canaux (succession civile, legs), utilisé par
+    `calculer_droits` pour détecter une collision sans faux positif (correctif ROUGE, phase L5)."""
     n_beneficiaires = len(contrat.beneficiaires)
     if n_beneficiaires == 0:
         return []
@@ -345,7 +348,7 @@ def _droits_assurance_vie_contrat(
     bareme_990i = ref.bareme("assurance_vie_990i", as_of)
     abattement_757b = ref.abattement("assurance_vie_757b", as_of)
 
-    resultats: list[DroitsHeritier] = []
+    resultats: list[tuple[DroitsHeritier, bool]] = []
     for beneficiaire in contrat.beneficiaires:
         lignes: list[LigneCalcul] = []
         part_990i = Decimal("0")
@@ -444,14 +447,17 @@ def _droits_assurance_vie_contrat(
         )
 
         resultats.append(
-            DroitsHeritier(
-                heritier_ref=beneficiaire,
-                lien_parente=f"bénéficiaire assurance-vie ({lien_final})",
-                part_brute=part_990i + part_757b,
-                abattement_residuel=residuel_990i + residuel_757b,
-                part_taxable=taxable_990i + taxable_757b,
-                droits_dus=_arrondir(droits_990i_brut, arrondi) + droits_757b_final,
-                lignes=tuple(lignes),
+            (
+                DroitsHeritier(
+                    heritier_ref=beneficiaire,
+                    lien_parente=f"bénéficiaire assurance-vie ({lien_final})",
+                    part_brute=part_990i + part_757b,
+                    abattement_residuel=residuel_990i + residuel_757b,
+                    part_taxable=taxable_990i + taxable_757b,
+                    droits_dus=_arrondir(droits_990i_brut, arrondi) + droits_757b_final,
+                    lignes=tuple(lignes),
+                ),
+                taxable_757b > 0,
             )
         )
     return resultats
@@ -495,10 +501,9 @@ def _assiette_fiscale(
 
 
 def _verifier_pas_de_canal_partage(
-    graphe: FamilyGraph,
-    defunt: Ref,
-    variante: DevolutionVariante | None,
-    liquidation: Liquidation | None,
+    beneficiaires_par_canal: dict[str, list[tuple[Ref, str]]],
+    as_of: date,
+    ref: ReferentielReader,
 ) -> None:
     """Chaque canal de transmission qui passe par `_calculer_droits_transmission` (succession
     civile, legs, excédent 757 B de l'assurance-vie) attribue son propre abattement plein, sans
@@ -508,31 +513,25 @@ def _verifier_pas_de_canal_partage(
     Additionner les canaux sans les faire communiquer sous-évaluerait les droits dus — trouvé par
     la vérification indépendante de la phase L5 (ROUGE). En l'absence d'un partage d'abattement
     implémenté, un bénéficiaire sur plus d'un canal est donc signalé, jamais calculé faux en
-    silence (NFR « aveu d'ignorance »)."""
+    silence (NFR « aveu d'ignorance »).
+
+    `beneficiaires_par_canal` ne contient déjà que les contributions réellement non nulles (un
+    canal à `part_brute == 0` — masse civile vide, prime après 70 ans sous l'abattement 757 B —
+    ne consomme rien et ne peut donc pas entrer en collision, voir `calculer_droits`) : c'est là le
+    premier correctif de cette vérification-ci (deuxième vérification indépendante, phase L5) —
+    la première version comptait le canal 757 B dès qu'une prime existait, pas seulement quand sa
+    fraction taxable l'était, ce qui bloquait à tort des cas parfaitement calculables (une prime
+    modeste après 70 ans sous l'abattement, combinée à une succession civile ordinaire).
+
+    Un bénéficiaire totalement exonéré (conjoint, partenaire de PACS — art. 796-0 bis) ne consomme
+    non plus aucun abattement quel que soit le nombre de canaux : exclu ici par appel de
+    `ref.exoneration`, pas seulement compté — même correctif, même vérification."""
     canaux_par_beneficiaire: dict[Ref, list[str]] = {}
-
-    def _enregistrer(beneficiaire: Ref, canal: str) -> None:
-        canaux_par_beneficiaire.setdefault(beneficiaire, []).append(canal)
-
-    if variante is not None and liquidation is not None:
-        for heritier in variante.heritiers:
-            if heritier.demembrement == "usufruit_total":
+    for canal, entrees in beneficiaires_par_canal.items():
+        for beneficiaire, lien in entrees:
+            if ref.exoneration(lien, as_of) is not None:
                 continue
-            # Une part civile nulle (masse partageable vide, ex. cas 09) ne consomme réellement
-            # aucun abattement : ne compte pas comme un canal en collision avec un autre.
-            if liquidation.parts_brutes.get(heritier.ref, Decimal("0")) > 0:
-                _enregistrer(heritier.ref, "succession civile")
-
-    for legs in graphe.legs:
-        if legs.consenti_par == defunt and legs.montant > 0:
-            _enregistrer(legs.consenti_a, "legs")
-
-    for contrat in graphe.contrats:
-        if contrat.souscripteur != defunt:
-            continue
-        if any(_apres_70(p) for p in contrat.primes):
-            for beneficiaire in contrat.beneficiaires:
-                _enregistrer(beneficiaire, "assurance-vie (art. 757 B, excédent)")
+            canaux_par_beneficiaire.setdefault(beneficiaire, []).append(canal)
 
     for beneficiaire, canaux in canaux_par_beneficiaire.items():
         if len(canaux) > 1:
@@ -556,9 +555,9 @@ def calculer_droits(
     sont `None` quand le cas ne comporte aucune dévolution civile résolue (ex. cas 09, 12 : un
     contrat d'assurance-vie ou un legs isolés — voir décision D6, l'assurance-vie ne dépend jamais
     d'une dévolution civile pour exister)."""
-    _verifier_pas_de_canal_partage(graphe, defunt, variante, liquidation)
     arrondi = ref.regle_arrondi("droits_succession", as_of)
     resultats: list[DroitsHeritier] = []
+    beneficiaires_par_canal: dict[str, list[tuple[Ref, str]]] = {}
 
     if variante is not None and liquidation is not None:
         for heritier in variante.heritiers:
@@ -577,6 +576,10 @@ def calculer_droits(
                     arrondi,
                 )
             )
+            if part_brute > 0:
+                beneficiaires_par_canal.setdefault("succession civile", []).append(
+                    (heritier.ref, heritier.lien_parente)
+                )
 
     for legs in graphe.legs:
         if legs.consenti_par != defunt:
@@ -587,9 +590,21 @@ def calculer_droits(
                 graphe, defunt, legs.consenti_a, lien, legs.montant, as_of, ref, arrondi
             )
         )
+        if legs.montant > 0:
+            beneficiaires_par_canal.setdefault("legs", []).append((legs.consenti_a, lien))
 
     for contrat in graphe.contrats:
-        resultats.extend(_droits_assurance_vie_contrat(graphe, contrat, as_of, ref, arrondi))
+        for droits_av, contribue_au_pool_partage in _droits_assurance_vie_contrat(
+            graphe, contrat, as_of, ref, arrondi
+        ):
+            resultats.append(droits_av)
+            if contribue_au_pool_partage:
+                lien = classifier_lien_parente(graphe, contrat.souscripteur, droits_av.heritier_ref)
+                beneficiaires_par_canal.setdefault(
+                    "assurance-vie (art. 757 B, excédent)", []
+                ).append((droits_av.heritier_ref, lien))
+
+    _verifier_pas_de_canal_partage(beneficiaires_par_canal, as_of, ref)
 
     actif_net = liquidation.masse_civile.actif_net if liquidation is not None else Decimal("0")
     assiette, lignes_assiette = _assiette_fiscale(graphe, defunt, as_of, actif_net)
