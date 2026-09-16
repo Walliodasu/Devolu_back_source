@@ -7,7 +7,11 @@
 
 services:
   redis:
-    image: redis:7-alpine
+    # `redis/redis-stack-server` plutôt que `redis:7-alpine` (P0) : `langgraph-checkpoint-redis`
+    # (phase P6, `adapters/redis/checkpoints.py`) indexe les checkpoints via RediSearch/RedisJSON
+    # (commandes `FT.*`), absentes d'un Redis nu — `redis-stack-server` reste une image officielle
+    # gratuite, toujours en conteneur local (décision Q1, 0 € sans GCP), aucun changement de coût.
+    image: redis/redis-stack-server:7.4.0-v3
     ports:
       - "6379:6379"
     volumes:

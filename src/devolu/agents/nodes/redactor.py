@@ -1,0 +1,62 @@
+"""Le rédacteur — rédige **à partir des `LigneCalcul` uniquement, jamais du cas** (CLAUDE.md :
+« chaque montant remonte à un article de loi versionné »). Le LLM ne calcule rien ici : chaque
+montant qu'il peut employer préexiste déjà dans une `LigneCalcul` produite par un résolveur ; le
+citateur (`agents/nodes/citator.py`) vérifie ensuite que le texte produit ne contient aucun montant
+qui n'y figure pas, et supprime toute phrase qui y contreviendrait.
+
+Aucun garde-fou `adapters.llm.guards` ici : contrairement aux relances de l'agent adverse ou de
+l'élicitor (qui interpolent une `Ref` brute dans un gabarit), les fragments assemblés dans
+`_formater_ligne` proviennent tous de `LigneCalcul`, un type produit uniquement par les résolveurs
+à partir de `Ref`, `Decimal` et de codes d'article déjà connus sûrs (décision D5) — jamais d'un
+champ saisi librement par l'utilisateur.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from devolu.agents.state import SimulationState, fiscalite_de, liquidation_de
+from devolu.domain.trace import LigneCalcul
+from devolu.ports.llm import LLMRouter
+
+_GABARIT_REDACTION = (
+    "Tu rédiges, en français, une explication claire et neutre du résultat d'une simulation de "
+    "succession, à destination de la personne qui l'a demandée. N'utilise que les faits "
+    "ci-dessous, n'invente aucun montant ni aucune règle qui n'y figure pas, et ne donne aucun "
+    "conseil juridique (ce n'est pas un acte notarié). Chaque ligne est un fait déjà calculé, "
+    "sourcé par son article :\n\n{faits}\n\n"
+    "Rédige un paragraphe de synthèse, puis un court détail par bénéficiaire si plusieurs "
+    "personnes sont concernées."
+)
+
+
+def lignes_disponibles(state: SimulationState) -> tuple[LigneCalcul, ...]:
+    """Toutes les `LigneCalcul` produites jusqu'ici — partagé avec `agents/nodes/citator.py`, qui
+    en a besoin pour vérifier le texte plutôt que pour en produire un nouveau."""
+    lignes: list[LigneCalcul] = []
+    liquidation = liquidation_de(state)
+    if liquidation is not None:
+        lignes.extend(liquidation.lignes)
+    fiscalite = fiscalite_de(state)
+    if fiscalite is not None:
+        lignes.extend(fiscalite.lignes)
+        for droits in fiscalite.par_heritier:
+            lignes.extend(droits.lignes)
+    return tuple(lignes)
+
+
+def _formater_ligne(ligne: LigneCalcul) -> str:
+    return f"- {ligne.libelle} : {ligne.montant} € ({ligne.article})"
+
+
+def _formater_faits(lignes: Sequence[LigneCalcul]) -> str:
+    if not lignes:
+        return "aucun montant n'a pu être calculé pour ce cas."
+    return "\n".join(_formater_ligne(ligne) for ligne in lignes)
+
+
+def redactor(state: SimulationState, llm: LLMRouter) -> SimulationState:
+    lignes = lignes_disponibles(state)
+    prompt = _GABARIT_REDACTION.format(faits=_formater_faits(lignes))
+    brouillon = llm.completion(alias="strong", prompt=prompt)
+    return {**state, "brouillon": brouillon}

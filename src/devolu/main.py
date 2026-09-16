@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from devolu.api.deps import get_referentiel
 from devolu.api.errors import install_exception_handlers
+from devolu.api.routers.conversation import router as conversation_router
 from devolu.api.routers.referentiel import router as referentiel_router
 from devolu.api.routers.simulation import router as simulation_router
 from devolu.observability.logging import configurer_logging
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_exception_handlers(app)
     app.include_router(simulation_router)
     app.include_router(referentiel_router)
+    app.include_router(conversation_router)
 
     @app.get("/healthz", tags=["infra"])
     async def healthz() -> dict[str, Any]:

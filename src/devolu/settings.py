@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_model_fast: str = "gemini/gemini-flash-latest"
     llm_model_strong: str = "gemini/gemini-flash-latest"
+    # Cache disque persistant, clé `sha256(modèle + prompt)` (voir `adapters/llm/router.py`) : sert
+    # la reproductibilité des réponses et la CI hors ligne, jamais une source de vérité — supprimer
+    # ce dossier ne perd aucune donnée de cas, seulement des appels LLM à refaire.
+    llm_cache_dir: str = ".cache/llm"
 
 
 @lru_cache

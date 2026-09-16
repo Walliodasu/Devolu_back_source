@@ -8,8 +8,16 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from functools import lru_cache
 
+from langgraph.graph.state import CompiledStateGraph
+
+from devolu.adapters.llm.router import LiteLLMRouter
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
+from devolu.adapters.redis.checkpoints import construire_checkpointer
+from devolu.agents.graph import construire_graphe
+from devolu.agents.state import SimulationState
+from devolu.ports.llm import LLMRouter
 from devolu.ports.referentiel import ReferentielReader
+from devolu.settings import get_settings
 
 
 @lru_cache
@@ -21,6 +29,20 @@ def _snapshot() -> ReferentielSnapshot:
 
 def get_referentiel() -> ReferentielReader:
     return _snapshot()
+
+
+@lru_cache
+def get_llm_router() -> LLMRouter:
+    """Un seul routeur LiteLLM pour la durée du processus — voir `adapters.llm.router`, phase P6."""
+    return LiteLLMRouter(get_settings())
+
+
+@lru_cache
+def get_graphe() -> CompiledStateGraph[SimulationState, None, SimulationState, SimulationState]:
+    """Le graphe LangGraph compilé, construit une seule fois avec son checkpointer Redis (voir
+    `adapters.redis.checkpoints`) — jamais reconstruit par requête, comme `get_referentiel`."""
+    checkpointer = construire_checkpointer(get_settings())
+    return construire_graphe(_snapshot(), get_llm_router(), checkpointer)
 
 
 def get_clock() -> date:

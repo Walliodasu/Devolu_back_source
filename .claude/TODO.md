@@ -93,9 +93,9 @@ plus bas. Ce qui est retiré l'est explicitement, jamais par omission.
 | **P1** ✅ | Les **9 cas** + `eval/harness.py` + vérification des articles sur Légifrance | L1 réduit (9 cas au lieu de 15) | 1 sem. — **fait** |
 | **P2** ✅ | Domaine pur : `values`, `FamilyGraph`, traversées, `expr`, `trace` | L2 entier | 1 sem. — **fait** |
 | **P3** ✅ | Référentiel **YAML + snapshot mémoire uniquement** — Neo4j repoussé en P5 | L3 moins l'adaptateur Neo4j | 3 j — **fait** |
-| **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. — **R1 fait (2026-09-15) ; R2/R3 à suivre** |
-| **P5** | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. |
-| **P6** | LangGraph minimal (élicitation, adverse, citateur) sur Gemini gratuit + comparatif des baselines | L7 réduit + L8 (comparatif) | 1,5 sem. |
+| **P4** ⭐ | R1 + R2 + R3 → **9/9 au centime, zéro LLM** | L4 + L5, ordre 1 seulement | 2 sem. — **fait (2026-09-15)** |
+| **P5** ✅ | API FastAPI sans état + OpenAPI ; puis Neo4j comme 2ᵉ implémentation du port + sous-graphe de preuve | L6 (6b) + L3 (adaptateur) | 1 sem. — **fait (2026-09-15)** |
+| **P6** | LangGraph minimal (élicitation, adverse, citateur) sur Gemini gratuit + comparatif des baselines | L7 réduit + L8 (comparatif) | 1,5 sem. — **LangGraph minimal fait (2026-09-16) ; comparatif des baselines à suivre** |
 
 **Total POC : ~6 semaines** à 13 h/semaine. Critère de fin : `POST /v1/simulation` répond en moins de
 1,5 s sur les 9 cas, chaque montant renvoie à son article, et le tableau comparatif est écrit.
@@ -995,47 +995,84 @@ injoignable) : toujours 200, jamais de détail d'exception dans le corps, jamais
 
 ---
 
-## L7 — LangGraph : élicitation, agent adverse, rédaction, citation · ~2 semaines
+## L7 — LangGraph : élicitation, agent adverse, rédaction, citation · ~2 semaines — ✅ FAIT (phase P6, 2026-09-16, périmètre réduit — voir §0 ter : pas d'`optimizer`, pas de Langfuse/OpenTelemetry)
 
-**Critère du CDC semaine 8** : l'agent adverse détecte une donation oubliée et relance une question pertinente.
+**Critère du CDC semaine 8** : l'agent adverse détecte une donation oubliée et relance une question pertinente. **Vérifié** (`tests/integration/test_adversary.py`, rejoué sur le cas 05).
 
-- [ ] `agents/state.py` — `SimulationState` **tel quel** (CDC §2.6).
-- [ ] `agents/graph.py` — la machine à états du CDC §2.6, **les solveurs en nœuds déterministes** :
-      `elicitor → devolution → liquidation → fiscal → adversary → optimizer → redactor → citator`,
-      avec les deux boucles (`adversary → elicitor`, `citator → redactor`) et un **compteur d'itérations
-      borné** (max 2 sur chaque boucle) pour garantir la terminaison.
-- [ ] `nodes/elicitor.py` (**D8**) — les `MissingFact` sont **produits par les solveurs eux-mêmes** : un
-      solveur qui a besoin d'un fait absent l'enregistre avec la règle qui le réclame. L'`interrupt()`
-      LangGraph suspend le graphe ; le LLM ne fait que **formuler la question** à partir du `MissingFact`.
-- [ ] `nodes/adversary.py` (**D8**) — **détection déterministe** : aucune `Donation` déclarée, aucun
-      `Contrat` d'assurance-vie, régime matrimonial absent, personne `vivant=false` sans descendance
-      renseignée, usufruitier sans âge. Le LLM ne rédige que la relance (« êtes-vous sûr qu'il n'y a eu
-      aucune donation depuis 2011 ? »). *Écart assumé vs CDC §2.6, qui marque cet agent « LLM : Oui ».*
-- [ ] `nodes/redactor.py` — rédige **à partir des `LigneCalcul` uniquement**, jamais du cas.
-- [ ] `nodes/citator.py` — déterministe : **tout nombre présent dans le texte rédigé doit apparaître dans
-      les `LigneCalcul`**, et toute affirmation doit pointer un nœud `Citation`. Sinon la phrase est
-      supprimée. Le taux d'affirmations non sourcées est alors **0 % par construction**, pas par mesure.
-- [ ] `adapters/redis/checkpoints.py` — checkpointer Redis, `session_id` anonyme (uuid4), **TTL 2 h** posé
-      à l'écriture, purge automatique. Vérifié par test.
-- [ ] `POST /v1/conversation` en **SSE** ; `POST /v1/conversation/{sid}/repondre` pour la reprise après
-      `interrupt()`.
-- [ ] `adapters/llm/router.py` — LiteLLM, deux alias `fast` / `strong` ; changer de fournisseur = une ligne
-      d'`.env`. Cache persistant par `sha256(modèle + prompt)` pour la reproductibilité et la CI hors ligne.
-- [ ] `adapters/llm/guards.py` — garde-fou : refus d'émission si le prompt contient autre chose que des
-      `ref`, des montants et des codes d'article. Redondant avec **D5**, et c'est voulu.
-- [ ] Langfuse + OpenTelemetry branchés, **traces sans contenu de cas**.
+- [x] `agents/state.py` — `SimulationState` **écrit pour ce périmètre**, pas repris du CDC §2.6 tel
+      quel : le CDC ne fixe aucun schéma de champs exploitable, et le graphe minimal (pas
+      d'`optimizer`) n'a pas les mêmes besoins que celui du CDC. Contrainte non anticipée, trouvée en
+      construisant ce module : le checkpointer Redis (RedisJSON) ne sait sérialiser ni
+      `FamilyGraph` (son `personnes` devient un `MappingProxyType`), ni `Devolution`/`DevolutionVariante`
+      (elles portent des `Fraction`, décision D4) — l'état ne garde donc que la représentation pydantic
+      du cas (`api.schemas.entree.SimulationRequest`) et les résultats de R2/R3 une fois chaque
+      `Decimal` explicitement stringifié (voir le point 3 ci-dessous), jamais les objets du domaine nus.
+- [x] `agents/graph.py` — la machine à états, **les solveurs en nœuds déterministes** :
+      `elicitor → devolution → liquidation → fiscal → adversary → redactor → citator` (sans
+      `optimizer`, hors périmètre POC), avec les deux boucles (`adversary → elicitor`,
+      `citator → redactor`) et un **compteur d'itérations borné** (max 2 sur chaque boucle) pour
+      garantir la terminaison.
+- [x] `nodes/elicitor.py` (**D8**) — deux faits, et deux seulement, bouclent réellement :
+      **l'âge de l'usufruitier** (`FaitManquant`, levée par `domain.resolvers.r2_liquidation` — un
+      résolveur qui atteint la règle qui en a besoin, conformément à ADR-008 — et détectée *avant*
+      l'appel aux résolveurs par l'agent adverse pour ne jamais planter en aval), et **l'option du
+      conjoint** (art. 757, D7 — R1 la matérialise lui-même en renvoyant plusieurs
+      `DevolutionVariante`, jamais une exception). Le régime matrimonial (même mécanisme que l'âge)
+      n'est volontairement jamais bouclé : y répondre supposerait de faire apparaître un lien
+      conjugal entier à partir d'une réponse en langage libre. Classer la réponse en valeur légale
+      (`_classer_age`, `_classer_option_conjoint`) reste déterministe, jamais le LLM.
+- [x] `nodes/adversary.py` (**D8**) — **détection déterministe** : aucune `Donation` déclarée, aucun
+      `Contrat` d'assurance-vie, régime matrimonial absent, souche dont l'auteur est décédé sans
+      descendance renseignée, usufruitier sans âge. Le LLM ne rédige que la relance. *Écart assumé
+      vs CDC §2.6, qui marque cet agent « LLM : Oui » (voir ADR-008).*
+- [x] `nodes/redactor.py` — rédige **à partir des `LigneCalcul` uniquement**, jamais du cas.
+- [x] `nodes/citator.py` — déterministe : **tout nombre présent dans le texte rédigé doit apparaître
+      dans les `LigneCalcul`**, sinon la phrase est supprimée. **Écart assumé** : la vérification
+      porte sur la correspondance numérique phrase par phrase, pas sur un pointage explicite vers un
+      nœud `Citation` du sous-graphe de preuve (UC-04) — ce second niveau appartient à l'explorateur
+      public, hors périmètre P6 (§0 ter). Le taux d'affirmations non sourcées reste **0 % par
+      construction** sur le critère implémenté.
+- [x] `adapters/redis/checkpoints.py` — checkpointer Redis, `session_id` anonyme (uuid4), **TTL 2 h**
+      posé à l'écriture. **Bug trouvé et corrigé en vérifiant contre un Redis réel plutôt qu'un
+      `MemorySaver`** : le sérialiseur JSON de `langgraph-checkpoint-redis` (nécessaire à
+      l'indexation RediSearch) encode un `Decimal` nu en `{"kwargs": {}}`, qui se relit en
+      `Decimal("0")` — une perte de données silencieuse, jamais une exception. Corrigé en ne
+      laissant plus jamais un `Decimal` nu atteindre l'état (`case` transite en
+      `.model_dump(mode="json")`, `Liquidation`/`Fiscalite` via des convertisseurs dédiés qui
+      stringifient chaque montant — voir `agents/state.py`). `compose.yaml` : `redis:7-alpine`
+      remplacé par `redis/redis-stack-server` (toujours gratuit, toujours local) — un Redis nu n'a
+      pas les commandes `FT.*` que `RedisSaver` exige.
+- [x] `POST /v1/conversation` en **SSE** ; `POST /v1/conversation/{session_id}/repondre` pour la
+      reprise après `interrupt()`. 404 propre si la session n'existe pas ou a expiré.
+- [x] `adapters/llm/router.py` — LiteLLM, deux alias `fast` / `strong`. Cache disque persistant par
+      `sha256(modèle + prompt)` pour la reproductibilité et la CI hors ligne.
+- [x] `adapters/llm/guards.py` — garde-fou : refus d'émission si une valeur interpolée dans un prompt
+      n'est ni une `Ref`, ni un montant, ni un code d'article. Redondant avec **D5**, et c'est voulu.
+- [ ] Langfuse + OpenTelemetry — **reportés** (voir §8, « L7 compléments », déjà listés comme
+      post-POC ; observabilité minimale déjà assurée par `observability.logging`, sans contenu de cas).
 
-**Tests**
-- `tests/unit/test_elicitor_utile.py` — ⭐ **la NFR « aucune question inutile », rendue testable** : pour
-  chaque question émise, rejouer le calcul avec deux valeurs plausibles du fait manquant ; si le total des
-  droits est identique, le test **échoue**. C'est la preuve que la question change un montant.
-- `tests/integration/test_adversary.py` — sur le cas 05 privé de sa donation, l'adverse relance ; avec la
-  donation, il ne relance pas (zéro faux positif).
-- `tests/unit/test_citator.py` — une phrase contenant un nombre absent des `LigneCalcul` est supprimée.
-- `tests/security/test_prompts_anonymes.py` — corpus de prompts réels : aucun ne contient autre chose que
-  des `ref`.
-- `tests/integration/test_interrupt_resume.py` — élicitation puis reprise sans perte d'état ; la clé Redis
-  porte bien un TTL ≤ 7200 s.
+**Tests** (tous exécutés, `poe check` + `poe test-integration`)
+- `tests/unit/test_elicitor_utile.py` — ⭐ **la NFR « aucune question inutile », rendue testable**,
+  sur les deux faits qui bouclent (âge, option du conjoint) : rejouer le calcul avec deux réponses
+  plausibles change bien le total des droits dans les deux cas.
+- `tests/integration/test_adversary.py` — sur le cas 05 privé de sa donation, l'adverse relance ;
+  avec la donation, il ne relance pas (zéro faux positif). Ne nécessite aucun service externe (ne
+  porte pas le marqueur `integration` malgré son dossier).
+- `tests/unit/test_citator.py` — une phrase contenant un nombre absent des `LigneCalcul` est
+  supprimée, une phrase sans chiffre ou avec un montant réel survit.
+- `tests/security/test_prompts_anonymes.py` — corpus de prompts réels couvrant les cinq constats de
+  l'agent adverse : aucun ne contient autre chose qu'une `Ref`, un montant ou un article ; un prénom
+  est explicitement refusé.
+- `tests/integration/test_interrupt_resume.py` — élicitation puis reprise **contre un Redis
+  réellement démarré** (marqué `integration`) : c'est ce test qui a débusqué le bug de
+  sérialisation des `Decimal` ci-dessus. La clé Redis porte bien un TTL ≤ 7200 s.
+- `tests/integration/test_conversation_endpoint.py` — le contrat HTTP/SSE de `POST /v1/conversation`
+  et `.../repondre` (`MemorySaver`, pas de service externe) : question puis résultat, 404 sur une
+  session inexistante, et le second bug trouvé en interrogeant le serveur réel plutôt qu'en
+  supposant que les gestionnaires d'erreur globaux s'appliquent aussi en flux SSE — une fois le
+  statut 200 envoyé, `ConfigurationNonGeree` non rattrapée dans le générateur cassait la connexion
+  (`RuntimeError: response already started`) au lieu de devenir un `ProblemDetail` propre ; `_flux`
+  la transforme désormais en événement `erreur` explicite.
 
 ---
 
