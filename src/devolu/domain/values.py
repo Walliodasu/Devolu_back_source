@@ -23,6 +23,19 @@ from devolu.domain.errors import RepartitionIncoherente
 
 Ref = str
 
+# Convention d'opacité d'une `Ref` (décision D5, ADR-005) : minuscules, chiffres, underscore,
+# jamais d'espace ni de majuscule — un prénom ou un nom composé ("Jean", "Marie-Louise") ne peut
+# pas s'y conformer par construction. Source de vérité unique, partagée par
+# `adapters.llm.guards` (garde-fou de prompt, dernière haie avant un appel LLM) et
+# `api.schemas.entree` (validation à la frontière HTTP, décision prise en vérification
+# indépendante de P6) : avant ce correctif, seule `guards.py` connaissait ce motif, et rien
+# n'empêchait un `ref` nominatif d'entrer par l'API elle-même — `LigneCalcul.libelle`
+# (`domain/resolvers/*.py`) l'aurait alors embarqué tel quel jusqu'au prompt non gardé
+# d'`agents/nodes/redactor.py` (qui se dispense volontairement de `valider_valeurs`, au motif
+# qu'une `LigneCalcul` ne contiendrait jamais un champ saisi librement par l'utilisateur — faux
+# tant que `ref` lui-même n'était pas contraint).
+REF_PATTERN = r"^[a-z][a-z0-9_]*$"
+
 QuotePart = Fraction
 Argent = Decimal
 

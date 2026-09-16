@@ -120,9 +120,22 @@ def _route_apres_adversary(state: SimulationState) -> Literal["elicitor", "redac
         not constat.bloquant and constat.code not in state.get("alertes_posees", ())
         for constat in detecter(family_graph_de(state), state["defunt"])
     )
-    if silence_restant and state.get("iterations_adversary", 0) < ELICITOR_MAX_ITERATIONS:
+    if silence_restant:
         # Reboucle par l'élicitor (qui n'aura rien à faire) pour rejouer le pipeline jusqu'au
         # prochain passage par l'agent adverse, seul point qui pose les constats de silence.
+        #
+        # Volontairement SANS condition sur `iterations_adversary` ici (correctif, vérification
+        # indépendante P6) : `adversary` lui-même sait toujours faire progresser `alertes_posees`
+        # qu'il lui reste ou non du budget de questions interactives (voir
+        # `agents/nodes/adversary.py::_acter_sans_question`, qui acte tous les constats restants
+        # d'un coup, sans LLM ni `interrupt()`, une fois `MAX_ITERATIONS` atteint) — chaque passage
+        # ici réduit donc strictement l'ensemble des codes non encore dans `alertes_posees`,
+        # jusqu'à ce que `silence_restant` devienne faux. Reposer cette condition sur
+        # `ELICITOR_MAX_ITERATIONS` (comme avant ce correctif) empêchait `adversary` d'être
+        # rappelé une dernière fois une fois son propre budget épuisé : les constats de silence
+        # au-delà de `MAX_ITERATIONS` simultanés n'étaient alors ni posés, ni actés en
+        # avertissement — silencieusement perdus, à l'encontre de CLAUDE.md (« une configuration
+        # non couverte est signalée, jamais approximée »).
         return "elicitor"
     return "redactor"
 

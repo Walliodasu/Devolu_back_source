@@ -16,9 +16,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from devolu.api.schemas.entree import ArbreFamilial, Bien, Contrat, Donation, Legs
+from devolu.api.schemas.entree import ArbreFamilial, Bien, Contrat, Donation, Legs, Ref
 from devolu.api.schemas.sortie import FiscaliteOut
-from devolu.domain.values import Ref
 
 OptionConjoint = Literal["quart_pp", "usufruit_total", "non_exercee", "sans_objet"]
 

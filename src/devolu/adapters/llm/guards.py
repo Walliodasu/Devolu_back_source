@@ -22,11 +22,11 @@ from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
 
 from devolu.domain.errors import DomainError
+from devolu.domain.values import REF_PATTERN
 
-# Convention observée dans le jeu de référence et le domaine (`Ref = str`, voir `domain.values`) :
-# minuscules, chiffres, underscore, jamais d'espace ni de majuscule — un prénom ("Jean",
-# "Marie-Louise") ne peut pas s'y conformer par construction.
-_PATTERN_REF = re.compile(r"^[a-z][a-z0-9_]*$")
+# Motif canonique partagé avec `api.schemas.entree` (voir `domain.values.REF_PATTERN`) : une même
+# définition, jamais deux motifs qui pourraient diverger silencieusement l'un de l'autre.
+_PATTERN_REF = re.compile(REF_PATTERN)
 
 # Les deux formes de citation d'article utilisées dans tout le référentiel (voir
 # `referentiel/articles.yaml`, `referentiel/citations.yaml`) : "CGI art. 779, I" ou

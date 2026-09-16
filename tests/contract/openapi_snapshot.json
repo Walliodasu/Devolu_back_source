@@ -62,10 +62,16 @@
             "type": "string"
           },
           "proprietaire": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Proprietaire",
             "type": "string"
           },
           "ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Ref",
             "type": "string"
           },
@@ -95,6 +101,9 @@
         "properties": {
           "beneficiaires": {
             "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_]*$",
               "type": "string"
             },
             "title": "Beneficiaires",
@@ -108,10 +117,16 @@
             "type": "array"
           },
           "ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Ref",
             "type": "string"
           },
           "souscripteur": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Souscripteur",
             "type": "string"
           }
@@ -218,6 +233,9 @@
           "tiers_ref": {
             "anyOf": [
               {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_]*$",
                 "type": "string"
               },
               {
@@ -323,10 +341,16 @@
         "additionalProperties": false,
         "properties": {
           "consentie_a": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Consentie A",
             "type": "string"
           },
           "consentie_par": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Consentie Par",
             "type": "string"
           },
@@ -348,6 +372,9 @@
             "title": "Montant"
           },
           "ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Ref",
             "type": "string"
           }
@@ -546,10 +573,16 @@
         "additionalProperties": false,
         "properties": {
           "consenti_a": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Consenti A",
             "type": "string"
           },
           "consenti_par": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Consenti Par",
             "type": "string"
           },
@@ -578,10 +611,16 @@
         "additionalProperties": false,
         "properties": {
           "epoux_a": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Epoux A",
             "type": "string"
           },
           "epoux_b": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Epoux B",
             "type": "string"
           },
@@ -606,10 +645,16 @@
         "additionalProperties": false,
         "properties": {
           "enfant": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Enfant",
             "type": "string"
           },
           "parent": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Parent",
             "type": "string"
           }
@@ -625,10 +670,16 @@
         "additionalProperties": false,
         "properties": {
           "partenaire_a": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Partenaire A",
             "type": "string"
           },
           "partenaire_b": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Partenaire B",
             "type": "string"
           }
@@ -821,6 +872,9 @@
             "type": "boolean"
           },
           "ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Ref",
             "type": "string"
           },
@@ -861,6 +915,9 @@
             "title": "Montant"
           },
           "ref": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Ref",
             "type": "string"
           }
@@ -912,6 +969,9 @@
             "type": "array"
           },
           "defunt": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
             "title": "Defunt",
             "type": "string"
           },

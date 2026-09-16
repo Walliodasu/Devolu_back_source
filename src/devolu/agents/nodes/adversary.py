@@ -177,19 +177,46 @@ def formuler_relance(constat: Constat, llm: LLMRouter) -> str:
     return llm.completion(alias="fast", prompt=prompt)
 
 
+def _acter_sans_question(state: SimulationState, constats: list[Constat]) -> SimulationState:
+    """Bascule les constats de silence restants directement en avertissement, sans LLM ni
+    `interrupt()` — utilisé quand le budget de questions interactives (`MAX_ITERATIONS`) est
+    épuisé. Trouvé en vérification indépendante (P6) : au-delà de `MAX_ITERATIONS` constats de
+    silence simultanés, `adversary` s'arrêtait de poser des questions et ne faisait plus rien du
+    tout pour les suivants — ni question, ni avertissement, ni mention dans le rapport final. Une
+    configuration non couverte doit être signalée, jamais tue (CLAUDE.md), donc jamais simplement
+    abandonnée faute de budget : le fait déjà connu (`_GABARITS_FAIT`, le même texte que la
+    relance aurait porté) est ajouté tel quel, sans reformulation LLM, puisqu'aucune réponse
+    utilisateur n'est de toute façon attendue ici."""
+    deja_posees = state.get("alertes_posees", ())
+    avertissements = state.get("avertissements", ())
+    for constat in constats:
+        fait = _GABARITS_FAIT[constat.code].format(**constat.contexte)
+        if fait not in avertissements:
+            avertissements = (*avertissements, fait)
+    return {
+        **state,
+        "alertes_posees": (*deja_posees, *(c.code for c in constats)),
+        "avertissements": avertissements,
+    }
+
+
 def adversary(state: SimulationState, llm: LLMRouter) -> SimulationState:
     """Le nœud de graphe : ne pose que les constats *de silence* (`bloquant=False`) — les
     constats bloquants sont déjà traités par `agents/nodes/elicitor.py`, qui appelle `detecter`
     lui-même (voir sa docstring). Chaque constat de silence n'est posé qu'une fois par
-    conversation (`alertes_posees`), et au plus `MAX_ITERATIONS` questions au total."""
+    conversation (`alertes_posees`), et au plus `MAX_ITERATIONS` questions interactives au total —
+    au-delà, les constats de silence restants sont tout de même actés comme avertissement (voir
+    `_acter_sans_question`), jamais simplement abandonnés."""
     case = family_graph_de(state)
     defunt = state["defunt"]
     deja_posees = state.get("alertes_posees", ())
     iterations = state.get("iterations_adversary", 0)
 
     a_poser = [c for c in detecter(case, defunt) if not c.bloquant and c.code not in deja_posees]
-    if not a_poser or iterations >= MAX_ITERATIONS:
+    if not a_poser:
         return {**state}
+    if iterations >= MAX_ITERATIONS:
+        return _acter_sans_question(state, a_poser)
 
     constat = a_poser[0]
     question = Question(

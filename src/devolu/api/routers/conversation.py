@@ -83,6 +83,27 @@ def _flux(
             },
         )
         return
+    except Exception as exc:
+        # Filet de sécurité générique, symétrique du gestionnaire `_fallback` d'`api.errors`
+        # (`Exception` -> 500 `ProblemDetail`) : ce dernier ne peut jamais s'appliquer ici (le
+        # statut 200 est déjà envoyé, voir le commentaire ci-dessus), donc toute exception qui
+        # n'est ni `ConfigurationNonGeree` ni `DomainError` doit être rattrapée explicitement ici
+        # plutôt que de casser la connexion sans explication. Trouvé en vérification indépendante
+        # (P6) : un `GraphRecursionError` de LangGraph (borne interne à ~10000 super-étapes) n'est
+        # ni l'un ni l'autre et échappait donc aux deux `except` ci-dessus tant qu'un cycle du
+        # graphe pouvait tourner sans jamais progresser (voir `agents/nodes/adversary.py`, correctif
+        # sur `regime_matrimonial`) — jamais son message (peut porter un fragment de valeur
+        # applicative), seulement son type, comme `observability.logging`.
+        logger.error("conversation_erreur_non_geree", type_exception=type(exc).__name__)
+        yield _evenement(
+            "erreur",
+            {
+                "type": "https://devolu.app/erreurs/erreur-interne",
+                "title": "Erreur interne",
+                "detail": "Une erreur inattendue est survenue pendant le calcul.",
+            },
+        )
+        return
 
     resultat = cast(SimulationState, brut)
     # `__interrupt__` est une clé que LangGraph injecte lui-même dans la sortie d'`invoke()`,

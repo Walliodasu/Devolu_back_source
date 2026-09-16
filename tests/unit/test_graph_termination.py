@@ -144,3 +144,54 @@ def test_cinq_constats_simultanes_avec_reponses_inclassables_termine() -> None:
         allers_retours += 1
 
     assert resultat.get("termine") is True
+
+
+def test_constats_de_silence_au_dela_du_budget_sont_actes_pas_perdus() -> None:
+    """Deuxième bug trouvé au même endroit (vérification indépendante P6) : avec plus de
+    constats de silence simultanés que `adversary.MAX_ITERATIONS` (2) n'en pose de façon
+    interactive, le constat en trop n'était ni posé, ni acté en avertissement — silencieusement
+    perdu, à l'encontre de CLAUDE.md (« une configuration non couverte est signalée, jamais
+    approximée »). Ce cas a trois constats de silence à la fois : `aucune_donation`,
+    `aucun_contrat_assurance_vie`, et `souche_sans_descendance` (marc, enfant prédécédé de paul,
+    sans descendance renseignée) — le troisième doit apparaître dans `avertissements` sans jamais
+    avoir été posé comme question."""
+    case = SimulationRequest(
+        defunt="paul",
+        as_of=AS_OF,
+        famille=ArbreFamilial(
+            personnes=[
+                Personne(ref="paul", vivant=False),
+                Personne(ref="alice", vivant=True),
+                Personne(ref="marc", vivant=False),
+            ],
+            liens_enfant=[
+                LienEnfant(enfant="alice", parent="paul"),
+                LienEnfant(enfant="marc", parent="paul"),
+            ],
+        ),
+        biens=[Bien(ref="bien1", proprietaire="paul", valeur_pleine_propriete="100000")],
+    )
+    graphe = construire_graphe(REFERENTIEL, LLMFactice(), MemorySaver())
+    etat = etat_initial(case, "paul", AS_OF, option_conjoint=None)
+    config = {"configurable": {"thread_id": "termination-silence-au-dela-du-budget"}}
+
+    resultat = graphe.invoke(etat, config)
+    codes_poses: list[str] = []
+    allers_retours = 1
+    while resultat.get("__interrupt__"):
+        assert allers_retours < _MAX_ALLERS_RETOURS_CLIENT, (
+            f"le graphe n'a pas terminé après {allers_retours} allers-retours"
+        )
+        codes_poses.append(resultat["__interrupt__"][0].value["code"])
+        resultat = graphe.invoke(Command(resume="non"), config)
+        allers_retours += 1
+
+    assert resultat.get("termine") is True
+    assert "souche_sans_descendance" not in codes_poses, (
+        "seuls deux constats de silence peuvent être posés de façon interactive (MAX_ITERATIONS)"
+    )
+    avertissements = resultat.get("avertissements", ())
+    assert any("marc" in a and "enfant" in a for a in avertissements), (
+        f"le constat souche_sans_descendance, jamais posé faute de budget, doit tout de même "
+        f"apparaître comme avertissement : {avertissements!r}"
+    )

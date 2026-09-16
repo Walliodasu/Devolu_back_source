@@ -15,16 +15,25 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from devolu.domain.values import Ref
+from devolu.domain.values import REF_PATTERN
 
 RegimeMatrimonial = Literal["communaute_reduite_acquets", "separation_de_biens"]
 RoleDemembrement = Literal["usufruitier", "nu_proprietaire", "pleine_propriete"]
 ProprieteOuCommun = Literal["propre", "commun"]
 OptionConjoint = Literal["quart_pp", "usufruit_total", "non_exercee", "sans_objet"]
+
+# `devolu.domain.values.Ref` est un simple `str` (le domaine ne connaît pas Pydantic, ports avant
+# adaptateurs) : cette frontière HTTP est le bon — et le seul — endroit pour faire respecter sa
+# convention d'opacité (voir `domain.values.REF_PATTERN`). Trouvé en vérification indépendante de
+# P6 : sans cette contrainte, rien n'empêchait un `ref` nominatif ("Marie-Dupont") d'entrer par
+# l'API — `LigneCalcul.libelle` l'aurait embarqué tel quel jusqu'au prompt non gardé
+# d'`agents/nodes/redactor.py` (décision D5/ADR-005 violée dès le premier cas réel qui choisirait
+# des identifiants lisibles plutôt que des codes opaques).
+Ref = Annotated[str, StringConstraints(pattern=REF_PATTERN, min_length=1, max_length=64)]
 
 
 class Personne(BaseModel):
