@@ -14,7 +14,13 @@ commence par le millésime de la date (« En 2026, ... ») avant le vrai montant
 prend le premier nombre trouvé — le module l'assume explicitement par construction (le prompt
 demande « uniquement le montant total »), donc ce test documente la limite plutôt que de prétendre
 qu'elle n'existe pas (voir le rapport de revue pour la discussion du risque en conditions réelles).
-"""
+
+Risque signalé par la vérification indépendante (`.claude/TODO.md`, L8) et corrigé depuis : le
+point comme séparateur de milliers (convention européenne, ex. `"31.388,70"`) se lisait tronqué
+(`31.388`) avant que `_normaliser_montant` ne décide, pour chaque séparateur, s'il s'agit d'un
+regroupement de milliers ou de la décimale — les cas ci-dessous couvrent les quatre conventions
+plausibles (anglaise, française à l'espace, française au point, un gros montant à deux séparateurs)
+plus le cas sans aucune décimale (`"12.345"`, un regroupement de milliers, pas `12,345`)."""
 
 from __future__ import annotations
 
@@ -36,6 +42,10 @@ _ESPACE_INSECABLE_FINE = chr(0x202F)
         ("12345", Decimal("12345")),
         (f"31{_ESPACE_INSECABLE_FINE}388,70", Decimal("31388.70")),
         ("31 388,70", Decimal("31388.70")),
+        ("31.388,70", Decimal("31388.70")),
+        ("31,388.70", Decimal("31388.70")),
+        ("1.234.567,89", Decimal("1234567.89")),
+        ("12.345", Decimal("12345")),
         ("Le montant total est de 12345.67 euros.", Decimal("12345.67")),
         ("Je ne peux pas déterminer ce montant sans plus d'informations.", None),
         ("", None),

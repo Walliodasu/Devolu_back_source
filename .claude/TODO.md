@@ -1074,20 +1074,56 @@ injoignable) : toujours 200, jamais de détail d'exception dans le corps, jamais
   (`RuntimeError: response already started`) au lieu de devenir un `ProblemDetail` propre ; `_flux`
   la transforme désormais en événement `erreur` explicite.
 
+**Vérification indépendante** (sous-agent distinct, contre Neo4j et Redis réellement démarrés,
+pas une relecture de code seule) : **verdict ROUGE, quatre défauts trouvés et corrigés** —
+1. **Non-terminaison** : le constat `regime_matrimonial` (`agents/nodes/adversary.py`) était
+   classé `bloquant=True` alors qu'aucun nœud ne sait jamais le reboucler (seul l'âge de
+   l'usufruitier l'est) — `_route_apres_adversary` rebouclait donc `adversary → elicitor`
+   indéfiniment jusqu'à `GraphRecursionError`. Corrigé en `bloquant=False`.
+2. **Avertissements dupliqués** : le même `ConfigurationNonGeree`/`FaitManquant` s'accumulait une
+   fois par passage dans la boucle interne. Corrigé (`agents.graph._ajouter_avertissement`).
+3. **Constats de silence perdus au-delà du budget** : au-delà de `MAX_ITERATIONS` constats de
+   silence simultanés, les suivants n'étaient ni posés, ni actés en avertissement — silencieusement
+   abandonnés, à l'encontre de la NFR « aveu d'ignorance ». Corrigé
+   (`adversary._acter_sans_question`).
+4. **`GraphRecursionError` non rattrapée** : révélée par le défaut n°1, elle échappait aux deux
+   `except` de `_flux` et cassait la connexion SSE déjà démarrée. Un `except Exception` générique
+   ferme ce trou.
+
+Une cinquième découverte, plus structurelle qu'un bug de P6 à proprement parler : **`Ref` n'était
+qu'une convention d'opacité (D5) jamais appliquée** — rien n'empêchait un `ref` nominatif
+(`"Marie-Dupont"`) d'entrer par l'API (P5) et de traverser `LigneCalcul.libelle` jusqu'au prompt
+non gardé d'`agents/nodes/redactor.py`. Corrigé en frontière HTTP : `domain.values.REF_PATTERN`
+devient la source unique, appliquée via `api.schemas.entree.Ref` (contrainte pydantic) et réutilisée
+par `adapters.llm.guards`. Au passage, `ConversationRequest.defunt` importait par erreur le `Ref`
+non contraint plutôt que celui, contraint, d'`api.schemas.entree` — corrigé aussi.
+
+Chaque défaut porte sa propre régression (`tests/unit/test_graph_termination.py`,
+`tests/unit/test_conversation_flux_erreurs.py`, `tests/security/test_aucune_donnee_nominative.py`).
+`poe check` (344 tests) et `poe test-integration` (41 tests) verts après correctifs.
+
 ---
 
-## L8 — Le comparatif, durcissement, mise en ligne · ~1,5 semaine
+## L8 — Le comparatif, durcissement, mise en ligne · ~1,5 semaine — comparatif ✅ FAIT (phase P6, 2026-09-16) ; durcissement/mise en ligne non commencés
 
 **« Le livrable le plus important du projet pour un recruteur »** (CDC §2.9).
 
-- [ ] `eval/baselines/llm_seul.py` — les 15 cas posés en langage naturel à un LLM, sans référentiel.
-- [ ] `eval/baselines/rag_vectoriel.py` — RAG vectoriel naïf sur **le même corpus** (embeddings + top-k,
-      sans graphe). Pari du CDC à vérifier : il échoue sur la représentation, le rappel fiscal et
-      l'éclatement de l'assurance-vie.
-- [ ] Relevé manuel des **deux simulateurs gratuits** sur les 15 cas, avec captures datées.
-- [ ] `eval/rapport.py` — le tableau comparatif 4 colonnes (Dévolu / LLM seul / RAG vectoriel /
-      simulateurs), **en tête du README**, avec la mention de ce que chaque baseline rate *sans le signaler*.
-- [ ] Mesure p95 de `/v1/simulation` sur les 15 cas, publiée.
+- [x] `eval/baselines/llm_seul.py` — les cas `verifie` posés en langage naturel à un LLM
+      (`eval/baselines/recit.py::decrire_cas`), sans référentiel. Périmètre POC (9 cas), pas les 15.
+- [x] `eval/baselines/rag_vectoriel.py` — RAG vectoriel naïf sur **le même corpus**
+      (`referentiel/citations.yaml` + `articles.yaml`) via un index TF-IDF fait main (`IndexTfIdf`,
+      décision Q1 — pas de modèle d'embeddings tiers, 0 € sans GCP), top-5, sans graphe. Non encore
+      rejoué contre un vrai LLM à ce stade (aucune clé `DEVOLU_LLM_API_KEY` configurée dans cet
+      environnement) : le pari du CDC (échec sur la représentation, le rappel fiscal, l'éclatement
+      assurance-vie) reste à confirmer empiriquement au premier vrai `poe eval-rag-vectoriel`.
+- [ ] Relevé manuel des **deux simulateurs gratuits** sur les cas 01 à 03 — tâche de Wassim (décision
+      Q2), gabarit prêt dans `eval/simulateurs_manuels.json` (tout à `null`, affiche « à renseigner »
+      tant que non rempli, jamais une valeur inventée).
+- [x] `eval/rapport.py` — le tableau comparatif 4 colonnes (Dévolu / LLM seul / RAG vectoriel /
+      simulateurs), avec la mention de ce que chaque baseline rate *sans le signaler*. **Pas encore
+      en tête du README** (reporté avec le reste du « durcissement » ci-dessous) ; pas encore exécuté
+      pour de vrai (nécessite la clé LLM).
+- [ ] Mesure p95 de `/v1/simulation` sur les 9 cas, publiée. *(hors du sous-lot « comparatif »)*
 - [ ] `Dockerfile` multi-stage non-root ; déploiement (cible à trancher, §7 Q1) ; `/healthz` exposant le
       **millésime** du référentiel.
 - [ ] CGU minimales et mentions obligatoires servies par l'API.
@@ -1095,6 +1131,21 @@ injoignable) : toujours 200, jamais de détail d'exception dans le corps, jamais
 - [ ] README : le comparatif en tête, le schéma d'architecture, la thèse en trois paragraphes — **et la
       phrase sur R4 assumée** : *les agents servent l'interface conversationnelle et l'agent adverse, pas
       le calcul* (CDC §5, « le dire est plus impressionnant que le cacher »).
+
+**Vérification indépendante du sous-lot comparatif** (sous-agent distinct) : **verdict JAUNE**, un
+bug de typage trouvé et corrigé (`llm_seul.py`/`rag_vectoriel.py::evaluer_cas` étaient annotés
+`LiteLLMRouter`, l'adaptateur concret, plutôt que `LLMRouter`, le port — contraire à « ports avant
+adaptateurs » bien que sans impact à l'exécution), plus 6 fichiers de tests
+(`tests/unit/test_baselines_*.py`, `tests/unit/test_rag_vectoriel.py`, `tests/eval/test_rapport.py`,
+`tests/eval/test_poe_tasks_baselines.py`). **Risque signalé par la vérification, corrigé ensuite** :
+`mesure.extraire_montant` ne gérait que l'espace (insécable fine) comme séparateur de milliers, pas
+le point (convention européenne alternative) — `"31.388,70"` se lisait tronqué `31.388` au lieu de
+`31388.70`. Corrigé par `_normaliser_montant` : le dernier séparateur de la chaîne n'est traité comme
+décimal que s'il est suivi d'exactement 1 ou 2 chiffres (un montant en euros n'a jamais plus de deux
+décimales) — tout séparateur antérieur, quel que soit son symbole, est un regroupement de milliers.
+Limite assumée et documentée, non corrigée : `extraire_montant` prend toujours le premier nombre
+trouvé dans la réponse, jamais forcément le bon si le LLM n'obéit pas à la consigne « uniquement le
+montant » (`ResultatBaseline.reponse_brute` reste disponible pour l'audit manuel d'un `❌`).
 
 ---
 

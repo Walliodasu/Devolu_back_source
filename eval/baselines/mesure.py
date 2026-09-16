@@ -16,18 +16,45 @@ from eval.harness import charger_cas
 from eval.schema import CasEval
 
 _ESPACE_INSECABLE_FINE = chr(0x202F)
-_PATTERN_NOMBRE = re.compile(r"\d[\d\s" + _ESPACE_INSECABLE_FINE + r"]*(?:[.,]\d+)?")
+_SEPARATEURS = ".,\N{NO-BREAK SPACE} " + _ESPACE_INSECABLE_FINE
+_PATTERN_NOMBRE = re.compile(r"\d(?:[" + re.escape(_SEPARATEURS) + r"]?\d)*")
+
+
+def _normaliser_montant(brut: str) -> str:
+    """Résout l'ambiguïté entre séparateur de milliers et séparateur décimal — un LLM peut
+    répondre selon la convention anglaise (`,` milliers, `.` décimal), française/européenne (`.`
+    ou un espace pour les milliers, `,` décimal) ou sans aucun séparateur. `_PATTERN_NOMBRE`
+    capture le nombre entier avec tous ses séparateurs (ex. `"31.388,70"`, `"31,388.70"`,
+    `"1.234.567,89"`) ; cette fonction décide ensuite lequel, s'il y en a un, est le séparateur
+    décimal : le dernier de la chaîne, mais seulement s'il est suivi d'exactement 1 ou 2 chiffres
+    — un montant en euros n'a jamais plus de deux décimales, donc un groupe de 3 chiffres ou plus
+    après le dernier séparateur est nécessairement un regroupement de milliers, jamais une
+    décimale (ex. `"12.345"` → `12345`, pas `12.345`). Tout séparateur antérieur est alors un
+    regroupement de milliers, quel que soit son symbole."""
+    positions_separateurs = [i for i, c in enumerate(brut) if c in _SEPARATEURS]
+    if not positions_separateurs:
+        return brut
+    dernier = positions_separateurs[-1]
+    chiffres_apres = len(brut) - dernier - 1
+    if chiffres_apres not in (1, 2):
+        return "".join(c for c in brut if c.isdigit())
+    partie_entiere = "".join(c for c in brut[:dernier] if c.isdigit())
+    partie_decimale = brut[dernier + 1 :]
+    return f"{partie_entiere}.{partie_decimale}"
 
 
 def extraire_montant(reponse: str) -> Decimal | None:
     """Le premier nombre trouvé dans la réponse libre du LLM — les deux gabarits de prompt des
     baselines demandent explicitement « uniquement le montant total », donc le premier nombre
-    trouvé est la réponse, jamais un nombre incident."""
+    trouvé est censé être la réponse. Limite assumée, non corrigée : si le LLM n'obéit pas à cette
+    consigne et fait précéder le montant d'un autre nombre (une année, un taux...), cette fonction
+    extrait ce nombre incident plutôt que le montant — un choix délibéré de ne pas deviner lequel
+    des nombres présents est le bon (voir `.claude/TODO.md`, L8, vérification indépendante) ; en
+    pratique, `ResultatBaseline.reponse_brute` conserve la réponse complète pour un audit manuel."""
     correspondance = _PATTERN_NOMBRE.search(reponse)
     if correspondance is None:
         return None
-    brut = correspondance.group(0).replace(" ", "").replace(_ESPACE_INSECABLE_FINE, "")
-    brut = brut.replace(",", ".")
+    brut = _normaliser_montant(correspondance.group(0))
     try:
         return Decimal(brut)
     except InvalidOperation:
