@@ -1284,10 +1284,15 @@ fermeture d'onglet (`sessionStorage`, pas `localStorage`).
       sans jamais dupliquer une règle *de calcul*.
 
 **Tests** — les **9 cas de référence** (`eval/cases/*.json` du backend, copiés en fixtures)
-produisent un `SimulationRequest` valide. ⚠️ **Piège connu** : le jeu de référence utilise
-`age_a_la_reference` / `age_usufruitier_a_la_reference`, l'API attend `date_naissance` /
-`age_usufruitier` — appliquer la même transformation que
-`tests/integration/test_simulation_endpoint.py::_entree_brute`.
+produisent un `SimulationRequest` valide. ⚠️ **Piège connu, et corrigé ici (2026-09-16)** : une
+version antérieure de cette note affirmait que le jeu de référence utilise `age_a_la_reference` /
+`age_usufruitier_a_la_reference` et que l'API attend `date_naissance` / `age_usufruitier` — comme
+si le premier se convertissait dans le second. **C'est faux**, vérifié directement contre
+`tests/integration/test_simulation_endpoint.py::_entree_brute` : `age_a_la_reference` est
+**supprimé**, purement et simplement (`personne.pop(...)`), `date_naissance` reste `null`/absent —
+il n'y a aucune conversion. Seul `age_usufruitier_a_la_reference` est **renommé**
+`age_usufruitier` dans un `demembrement`, même valeur, seule la clé change. Appliquer exactement
+cette transformation, pas la version « conversion » décrite par erreur ci-dessus initialement.
 
 ### F4 — Résultat et sous-graphe de preuve (UC-04) · ~4 j ⭐
 
