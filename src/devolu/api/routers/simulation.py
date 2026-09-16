@@ -25,7 +25,7 @@ from devolu.api.schemas.sortie import (
     LiquidationResponse,
     SimulationResponse,
 )
-from devolu.domain.errors import ConfigurationNonGeree
+from devolu.domain.errors import ConfigurationNonGeree, FaitManquant
 from devolu.domain.resolvers.r1_devolution import Devolution, resoudre_devolution
 from devolu.domain.resolvers.r2_liquidation import Liquidation, liquider
 from devolu.domain.resolvers.r3_fiscalite import calculer_droits
@@ -82,8 +82,9 @@ def poster_droits(
 ) -> DroitsResponse:
     """La fiscalité seule (abattements, rappel des quinze ans, barème, assurance-vie) —
     contrairement à `/v1/devolution` et `/v1/liquidation`, ne lève **pas** `ConfigurationNonGeree`
-    quand `defunt` n'a aucun descendant : les legs et l'assurance-vie ne dépendent jamais d'une
-    dévolution civile pour exister (décision D6), comme `/v1/simulation` (voir sa docstring)."""
+    ni `FaitManquant` quand `defunt` n'a aucun descendant ou qu'une donnée civile manque : les legs
+    et l'assurance-vie ne dépendent jamais d'une dévolution civile pour exister (décision D6),
+    comme `/v1/simulation` (voir sa docstring)."""
     graphe = construire_family_graph(requete)
     devolution: Devolution | None = None
     liquidation: Liquidation | None = None
@@ -92,7 +93,7 @@ def poster_droits(
             graphe, requete.defunt, requete.as_of, requete.option_conjoint, ref
         )
         liquidation = liquider(graphe, requete.defunt, devolution.variantes[0], requete.as_of, ref)
-    except ConfigurationNonGeree:
+    except (ConfigurationNonGeree, FaitManquant):
         pass
     variante = devolution.variantes[0] if devolution is not None else None
     fiscalite = calculer_droits(graphe, requete.defunt, requete.as_of, ref, variante, liquidation)
@@ -108,10 +109,11 @@ def poster_simulation(
     """Résultat complet et sourcé en une seule requête (critère de sortie L6, CDC semaine 7,
     < 1,5 s p95 — voir `tests/integration/test_simulation_endpoint.py`).
 
-    Si `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré, périmètre POC),
-    `devolution`/`liquidation` valent `null` plutôt que de faire échouer toute la réponse : la
-    fiscalité reste calculable par ailleurs (legs, assurance-vie), et le signal de cette
-    dégradation est explicite dans `avertissement` — jamais silencieux (NFR « aveu d'ignorance »).
+    Si `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré, périmètre POC) ou
+    qu'une donnée civile manque (ex. âge de l'usufruitier), `devolution`/`liquidation` valent
+    `null` plutôt que de faire échouer toute la réponse : la fiscalité reste calculable par
+    ailleurs (legs, assurance-vie), et le signal de cette dégradation est explicite dans
+    `avertissement` — jamais silencieux (NFR « aveu d'ignorance »).
     """
     debut = time.perf_counter()
     graphe = construire_family_graph(requete)
@@ -124,7 +126,7 @@ def poster_simulation(
             graphe, requete.defunt, requete.as_of, requete.option_conjoint, ref
         )
         liquidation = liquider(graphe, requete.defunt, devolution.variantes[0], requete.as_of, ref)
-    except ConfigurationNonGeree as exc:
+    except (ConfigurationNonGeree, FaitManquant) as exc:
         avertissement = str(exc)
 
     variante = devolution.variantes[0] if devolution is not None else None

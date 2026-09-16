@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from devolu.api.errors import PROBLEM_CONTENT_TYPE, install_exception_handlers
+from devolu.domain.errors import FaitManquant
 
 
 class _Corps(BaseModel):
@@ -33,6 +34,15 @@ def _app_de_test() -> FastAPI:
     @app.post("/valide")
     async def valide(corps: _Corps) -> dict[str, int]:
         return {"montant": corps.montant}
+
+    @app.get("/fait-manquant")
+    async def fait_manquant() -> None:
+        raise FaitManquant(
+            code="age_usufruitier",
+            fondement_article="CGI art. 669",
+            message="âge de l'usufruitier absent",
+            ref="marie",
+        )
 
     return app
 
@@ -69,6 +79,21 @@ def test_corps_invalide_devient_un_probleme_422_avec_le_detail_des_erreurs() -> 
     corps = reponse.json()
     assert corps["type"] == "https://devolu.app/erreurs/requete-invalide"
     assert corps["erreurs"]  # le détail pydantic est transmis, pour un client développeur
+
+
+def test_fait_manquant_devient_un_probleme_422_machine_lisible() -> None:
+    """Contrairement à une `DomainError` générique (500), `FaitManquant` reste exploitable par un
+    client sans elicitor (les routes de calcul sans état, phase P5) : `code`, `fondement_article`
+    et `ref` sont exposés tels quels, jamais absorbés dans un message générique."""
+    reponse = _client().get("/fait-manquant")
+
+    assert reponse.status_code == 422
+    assert reponse.headers["content-type"].startswith(PROBLEM_CONTENT_TYPE)
+    corps = reponse.json()
+    assert corps["type"] == "https://devolu.app/erreurs/fait-manquant"
+    assert corps["code"] == "age_usufruitier"
+    assert corps["fondement_article"] == "CGI art. 669"
+    assert corps["ref"] == "marie"
 
 
 def test_requete_valide_ne_passe_pas_par_les_gestionnaires_derreur() -> None:

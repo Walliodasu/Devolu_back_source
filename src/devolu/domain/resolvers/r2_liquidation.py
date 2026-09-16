@@ -16,6 +16,7 @@ from decimal import Decimal
 from fractions import Fraction
 
 from devolu.domain.case.models import Bien, Donation, FamilyGraph
+from devolu.domain.errors import FaitManquant
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.trace import LigneCalcul
 from devolu.domain.values import Ref
@@ -81,8 +82,18 @@ def _valeur_bien_dans_succession(
     # role_defunt == "nu_proprietaire"
     age = bien.demembrement.age_usufruitier
     if age is None:
-        raise ValueError(
-            f"bien {bien.ref!r} démembré (défunt nu-propriétaire) sans âge de l'usufruitier"
+        # Jamais deviné : l'art. 669 barème l'usufruit par tranche d'âge révolu (ADR-014), donc
+        # aucun calcul n'est possible sans lui. Signalé comme `FaitManquant` (D8, ADR-008), pas
+        # comme une erreur générique : c'est exactement le fait que l'agent adverse (phase P6,
+        # `agents/nodes/adversary.py`) détecte et relance sans jamais l'approximer.
+        raise FaitManquant(
+            code="age_usufruitier",
+            fondement_article=_ARTICLE_USUFRUIT,
+            message=(
+                f"bien {bien.ref!r} démembré (défunt nu-propriétaire) sans âge de l'usufruitier : "
+                "le barème de l'art. 669 ne peut être appliqué sans cet âge"
+            ),
+            ref=bien.demembrement.tiers_ref,
         )
     quotite_usufruit = ref.quotite_usufruit(age, as_of)
     quotite_nue_propriete = Fraction(1) - quotite_usufruit
@@ -138,9 +149,17 @@ def liquider(
 
         if bien.propre_ou_commun == "commun":
             if regime is None:
-                raise ValueError(
-                    f"bien {bien.ref!r} déclaré commun mais {defunt!r} n'a pas de régime "
-                    "matrimonial enregistré"
+                # Même logique que l'âge de l'usufruitier ci-dessus : un fait absent, jamais
+                # deviné (D8, ADR-008) — un bien commun suppose un régime matrimonial enregistré,
+                # sans quoi aucune liquidation n'est possible.
+                raise FaitManquant(
+                    code="regime_matrimonial",
+                    fondement_article=_ARTICLE_COMMUNAUTE,
+                    message=(
+                        f"bien {bien.ref!r} déclaré commun mais {defunt!r} n'a pas de régime "
+                        "matrimonial enregistré"
+                    ),
+                    ref=defunt,
                 )
             quote_part_defunt = Fraction(1) - regime.quote_part_commune
             part_defunt = (

@@ -123,6 +123,75 @@
         "title": "Contrat",
         "type": "object"
       },
+      "ConversationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "biens": {
+            "items": {
+              "$ref": "#/components/schemas/Bien"
+            },
+            "title": "Biens",
+            "type": "array"
+          },
+          "contrats": {
+            "items": {
+              "$ref": "#/components/schemas/Contrat"
+            },
+            "title": "Contrats",
+            "type": "array"
+          },
+          "defunt": {
+            "title": "Defunt",
+            "type": "string"
+          },
+          "donations": {
+            "items": {
+              "$ref": "#/components/schemas/Donation"
+            },
+            "title": "Donations",
+            "type": "array"
+          },
+          "famille": {
+            "$ref": "#/components/schemas/ArbreFamilial"
+          },
+          "legs": {
+            "items": {
+              "$ref": "#/components/schemas/Legs"
+            },
+            "title": "Legs",
+            "type": "array"
+          },
+          "option_conjoint": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quart_pp",
+                  "usufruit_total",
+                  "non_exercee",
+                  "sans_objet"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Conjoint"
+          }
+        },
+        "required": [
+          "defunt",
+          "as_of",
+          "famille"
+        ],
+        "title": "ConversationRequest",
+        "type": "object"
+      },
       "Demembrement": {
         "additionalProperties": false,
         "properties": {
@@ -805,6 +874,20 @@
         "title": "Prime",
         "type": "object"
       },
+      "ReponseUtilisateur": {
+        "additionalProperties": false,
+        "properties": {
+          "reponse": {
+            "title": "Reponse",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reponse"
+        ],
+        "title": "ReponseUtilisateur",
+        "type": "object"
+      },
       "SimulationRequest": {
         "additionalProperties": false,
         "description": "Le corps de chaque route de calcul (CDC §2.7) : le cas complet, sans état côté serveur —\naucun identifiant de session, aucune donnée persistée entre deux requêtes (décision D1).",
@@ -1024,6 +1107,97 @@
         ]
       }
     },
+    "/v1/conversation": {
+      "post": {
+        "description": "Ouvre une conversation : `session_id` (uuid4 anonyme) est renvoyé dans le premier\névénement SSE, à réutiliser pour `POST /v1/conversation/{session_id}/repondre`.",
+        "operationId": "demarrer_conversation_v1_conversation_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Demarrer Conversation",
+        "tags": [
+          "conversation"
+        ]
+      }
+    },
+    "/v1/conversation/{session_id}/repondre": {
+      "post": {
+        "description": "Reprend une conversation suspendue par un `interrupt()`. 404 si `session_id` ne correspond\nà aucun checkpoint encore valide (jamais ouverte, ou expirée — TTL 2 h).",
+        "operationId": "repondre_v1_conversation__session_id__repondre_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReponseUtilisateur"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Repondre",
+        "tags": [
+          "conversation"
+        ]
+      }
+    },
     "/v1/devolution": {
       "post": {
         "description": "Résout uniquement la dévolution civile — lève `ConfigurationNonGeree` (422, voir\n`api.errors`) si `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré).",
@@ -1068,7 +1242,7 @@
     },
     "/v1/droits": {
       "post": {
-        "description": "La fiscalité seule (abattements, rappel des quinze ans, barème, assurance-vie) —\ncontrairement à `/v1/devolution` et `/v1/liquidation`, ne lève **pas** `ConfigurationNonGeree`\nquand `defunt` n'a aucun descendant : les legs et l'assurance-vie ne dépendent jamais d'une\ndévolution civile pour exister (décision D6), comme `/v1/simulation` (voir sa docstring).",
+        "description": "La fiscalité seule (abattements, rappel des quinze ans, barème, assurance-vie) —\ncontrairement à `/v1/devolution` et `/v1/liquidation`, ne lève **pas** `ConfigurationNonGeree`\nni `FaitManquant` quand `defunt` n'a aucun descendant ou qu'une donnée civile manque : les legs\net l'assurance-vie ne dépendent jamais d'une dévolution civile pour exister (décision D6),\ncomme `/v1/simulation` (voir sa docstring).",
         "operationId": "poster_droits_v1_droits_post",
         "requestBody": {
           "content": {
@@ -1313,7 +1487,7 @@
     },
     "/v1/simulation": {
       "post": {
-        "description": "Résultat complet et sourcé en une seule requête (critère de sortie L6, CDC semaine 7,\n< 1,5 s p95 — voir `tests/integration/test_simulation_endpoint.py`).\n\nSi `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré, périmètre POC),\n`devolution`/`liquidation` valent `null` plutôt que de faire échouer toute la réponse : la\nfiscalité reste calculable par ailleurs (legs, assurance-vie), et le signal de cette\ndégradation est explicite dans `avertissement` — jamais silencieux (NFR « aveu d'ignorance »).",
+        "description": "Résultat complet et sourcé en une seule requête (critère de sortie L6, CDC semaine 7,\n< 1,5 s p95 — voir `tests/integration/test_simulation_endpoint.py`).\n\nSi `defunt` n'a aucun descendant vivant ou représenté (ordre 1 seul géré, périmètre POC) ou\nqu'une donnée civile manque (ex. âge de l'usufruitier), `devolution`/`liquidation` valent\n`null` plutôt que de faire échouer toute la réponse : la fiscalité reste calculable par\nailleurs (legs, assurance-vie), et le signal de cette dégradation est explicite dans\n`avertissement` — jamais silencieux (NFR « aveu d'ignorance »).",
         "operationId": "poster_simulation_v1_simulation_post",
         "requestBody": {
           "content": {

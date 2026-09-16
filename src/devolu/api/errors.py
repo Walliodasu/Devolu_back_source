@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from devolu.domain.errors import ConfigurationNonGeree, DomainError
+from devolu.domain.errors import ConfigurationNonGeree, DomainError, FaitManquant
 
 PROBLEM_CONTENT_TYPE = "application/problem+json"
 
@@ -90,6 +90,23 @@ def install_exception_handlers(app: FastAPI) -> None:
             title="Configuration juridique hors périmètre",
             detail=str(exc),
             type_="https://devolu.app/erreurs/configuration-non-geree",
+        )
+
+    @app.exception_handler(FaitManquant)
+    async def _fait_manquant(_request: Request, exc: FaitManquant) -> JSONResponse:
+        # Les routes de calcul sans état (`/v1/simulation`…) n'ont pas d'élicitor pour reformuler
+        # la question : le client reçoit directement le fait manquant, machine-lisible (`code`,
+        # `fondement_article`), plutôt qu'un 500 générique — même famille que
+        # `ConfigurationNonGeree` (« aveu d'ignorance »), catégorie distincte parce que la cause
+        # diffère (donnée d'entrée absente, pas configuration juridique hors périmètre).
+        return probleme(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            title="Fait manquant pour le calcul",
+            detail=str(exc),
+            type_="https://devolu.app/erreurs/fait-manquant",
+            code=exc.code,
+            fondement_article=exc.fondement_article,
+            ref=exc.ref,
         )
 
     @app.exception_handler(DomainError)
