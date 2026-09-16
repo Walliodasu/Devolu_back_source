@@ -50,6 +50,28 @@ class QuestionOut(BaseModel):
     origine: Literal["elicitor", "adversary"]
 
 
+class EvenementSession(BaseModel):
+    """Premier événement SSE (`event: session`) de `POST /v1/conversation` — jamais renvoyé par
+    `.../repondre`, qui reprend une session déjà ouverte plutôt que d'en créer une nouvelle."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+
+
+class EvenementErreur(BaseModel):
+    """Événement SSE (`event: erreur`) — toujours le dernier événement du flux quand il apparaît :
+    `ConfigurationNonGeree`, une autre erreur de domaine, ou le filet de sécurité générique (voir
+    `api.routers.conversation._flux`, qui documente pourquoi une exception levée ici ne peut plus
+    jamais devenir un `ProblemDetail` HTTP une fois le flux commencé)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str
+    title: str
+    detail: str
+
+
 class ResultatConversation(BaseModel):
     """Le même contenu que `sortie.SimulationResponse`, sans dévolution/liquidation détaillées
     (jamais persistées dans `SimulationState`, voir `agents/state.py`) : la conversation expose la

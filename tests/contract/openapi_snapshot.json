@@ -467,6 +467,46 @@
         "title": "DroitsResponse",
         "type": "object"
       },
+      "EvenementErreur": {
+        "additionalProperties": false,
+        "description": "Événement SSE (`event: erreur`) — toujours le dernier événement du flux quand il apparaît :\n`ConfigurationNonGeree`, une autre erreur de domaine, ou le filet de sécurité générique (voir\n`api.routers.conversation._flux`, qui documente pourquoi une exception levée ici ne peut plus\njamais devenir un `ProblemDetail` HTTP une fois le flux commencé).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "detail"
+        ],
+        "title": "EvenementErreur",
+        "type": "object"
+      },
+      "EvenementSession": {
+        "additionalProperties": false,
+        "description": "Premier événement SSE (`event: session`) de `POST /v1/conversation` — jamais renvoyé par\n`.../repondre`, qui reprend une session déjà ouverte plutôt que d'en créer une nouvelle.",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "EvenementSession",
+        "type": "object"
+      },
       "FiscaliteOut": {
         "additionalProperties": false,
         "properties": {
@@ -934,6 +974,39 @@
         "title": "Prime",
         "type": "object"
       },
+      "QuestionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "fondement_article": {
+            "title": "Fondement Article",
+            "type": "string"
+          },
+          "origine": {
+            "enum": [
+              "elicitor",
+              "adversary"
+            ],
+            "title": "Origine",
+            "type": "string"
+          },
+          "texte": {
+            "title": "Texte",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "texte",
+          "fondement_article",
+          "origine"
+        ],
+        "title": "QuestionOut",
+        "type": "object"
+      },
       "ReponseUtilisateur": {
         "additionalProperties": false,
         "properties": {
@@ -946,6 +1019,39 @@
           "reponse"
         ],
         "title": "ReponseUtilisateur",
+        "type": "object"
+      },
+      "ResultatConversation": {
+        "additionalProperties": false,
+        "description": "Le même contenu que `sortie.SimulationResponse`, sans dévolution/liquidation détaillées\n(jamais persistées dans `SimulationState`, voir `agents/state.py`) : la conversation expose la\nfiscalité complète et le rapport rédigé, qui sont ce que l'utilisateur d'une conversation\nattend — les écrans qui ont besoin du détail civil utilisent les routes sans état.",
+        "properties": {
+          "avertissements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Avertissements",
+            "type": "array"
+          },
+          "droits_total": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Droits Total",
+            "type": "string"
+          },
+          "fiscalite": {
+            "$ref": "#/components/schemas/FiscaliteOut"
+          },
+          "rapport": {
+            "title": "Rapport",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fiscalite",
+          "rapport",
+          "avertissements",
+          "droits_total"
+        ],
+        "title": "ResultatConversation",
         "type": "object"
       },
       "SimulationRequest": {
@@ -1187,11 +1293,26 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EvenementSession"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QuestionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResultatConversation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EvenementErreur"
+                    }
+                  ]
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Flux Server-Sent Events (`text/event-stream`) : chaque événement porte un nom (`event: session|question|resultat|erreur`) qui détermine la forme de son `data:` — voir `session` → EvenementSession, `question` → QuestionOut, `resultat` → ResultatConversation, `erreur` → EvenementErreur."
           },
           "422": {
             "content": {
@@ -1238,11 +1359,23 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/event-stream": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/QuestionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ResultatConversation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EvenementErreur"
+                    }
+                  ]
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "Flux Server-Sent Events (`text/event-stream`) : chaque événement porte un nom (`event: question|resultat|erreur`) qui détermine la forme de son `data:` — voir `question` → QuestionOut, `resultat` → ResultatConversation, `erreur` → EvenementErreur."
           },
           "422": {
             "content": {

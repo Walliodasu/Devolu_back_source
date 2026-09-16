@@ -30,6 +30,8 @@ from devolu.api.deps import get_graphe
 from devolu.api.errors import probleme
 from devolu.api.schemas.conversation import (
     ConversationRequest,
+    EvenementErreur,
+    EvenementSession,
     QuestionOut,
     ReponseUtilisateur,
     ResultatConversation,
@@ -43,6 +45,47 @@ logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/v1/conversation", tags=["conversation"])
 
 _Graphe = CompiledStateGraph[SimulationState, None, SimulationState, SimulationState]
+
+
+def _reponses_sse(
+    modele_union: object, *evenements: tuple[str, str]
+) -> dict[int | str, dict[str, Any]]:
+    """Documente le contrat SSE dans `openapi.json` — dette payée le 2026-09-16 (voir
+    `.claude/TODO.md`, lot F) : sans ce module, `/v1/conversation` déclarait `application/json`
+    avec un schéma vide, en violation de la garantie D11/ADR-011 (« toute rupture de contrat est un
+    diff d'`openapi.json` en CI »), puisque `StreamingResponse` échappe à l'inférence automatique
+    de FastAPI. `modele_union` (passé via `"model"`) force l'enregistrement des schémas cités dans
+    `components.schemas` — sans lui, les `$ref` ci-dessous pointeraient dans le vide ; FastAPI
+    ajoute alors de lui-même une alternative `application/json` (le mécanisme qui enregistre le
+    modèle suppose une réponse JSON) que `main.py::_generer_openapi` retire ensuite, puisqu'elle ne
+    correspond à aucune réponse réellement produite par ces routes.
+
+    `evenements` : couples `(nom_evenement_sse, nom_schema)`, ex. `("question", "QuestionOut")` —
+    `nom_evenement_sse` est ce qui apparaît après `event:` sur le fil, `nom_schema` la forme de son
+    `data:`."""
+    return {
+        200: {
+            "model": modele_union,
+            "description": (
+                "Flux Server-Sent Events (`text/event-stream`) : chaque événement porte un nom "
+                "(`event: "
+                + "|".join(nom_evt for nom_evt, _ in evenements)
+                + "`) qui détermine la forme de son `data:` — voir "
+                + ", ".join(f"`{nom_evt}` → {nom_schema}" for nom_evt, nom_schema in evenements)
+                + "."
+            ),
+            "content": {
+                "text/event-stream": {
+                    "schema": {
+                        "oneOf": [
+                            {"$ref": f"#/components/schemas/{nom_schema}"}
+                            for _, nom_schema in evenements
+                        ]
+                    }
+                }
+            },
+        }
+    }
 
 
 def _evenement(nom: str, donnees: dict[str, Any]) -> str:
@@ -125,7 +168,16 @@ def _flux(
     yield _evenement("resultat", sortie.model_dump(mode="json"))
 
 
-@router.post("")
+@router.post(
+    "",
+    responses=_reponses_sse(
+        EvenementSession | QuestionOut | ResultatConversation | EvenementErreur,
+        ("session", "EvenementSession"),
+        ("question", "QuestionOut"),
+        ("resultat", "ResultatConversation"),
+        ("erreur", "EvenementErreur"),
+    ),
+)
 def demarrer_conversation(
     requete: ConversationRequest, graphe: _Graphe = Depends(get_graphe)
 ) -> StreamingResponse:
@@ -152,7 +204,16 @@ def demarrer_conversation(
     return StreamingResponse(_flux_avec_session_id(), media_type="text/event-stream")
 
 
-@router.post("/{session_id}/repondre", response_model=None)
+@router.post(
+    "/{session_id}/repondre",
+    response_model=None,
+    responses=_reponses_sse(
+        QuestionOut | ResultatConversation | EvenementErreur,
+        ("question", "QuestionOut"),
+        ("resultat", "ResultatConversation"),
+        ("erreur", "EvenementErreur"),
+    ),
+)
 def repondre(
     session_id: str, corps: ReponseUtilisateur, graphe: _Graphe = Depends(get_graphe)
 ) -> StreamingResponse | JSONResponse:

@@ -15,6 +15,8 @@ import neo4j
 import redis
 import structlog
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 
 from devolu.api.deps import get_referentiel
 from devolu.api.errors import install_exception_handlers
@@ -25,6 +27,28 @@ from devolu.observability.logging import configurer_logging
 from devolu.settings import Settings, get_settings
 
 logger = structlog.get_logger(__name__)
+
+# Les deux routes conversationnelles (SSE, voir `api.routers.conversation._reponses_sse`) : le
+# mécanisme FastAPI qui enregistre leurs schémas d'événements dans `components.schemas` (le
+# paramètre `"model"` de `responses=`) suppose une réponse JSON et ajoute donc de lui-même une
+# alternative `application/json` — jamais produite par ces routes, qui ne répondent qu'en
+# `text/event-stream`. `_generer_openapi` la retire après coup plutôt que de la laisser mentir sur
+# le contrat (dette payée le 2026-09-16, voir `.claude/TODO.md`, lot F).
+_CHEMINS_SSE = ("/v1/conversation", "/v1/conversation/{session_id}/repondre")
+
+
+def _generer_openapi(app: FastAPI) -> dict[str, Any]:
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(
+        title=app.title, version=app.version, description=app.description, routes=app.routes
+    )
+    for chemin in _CHEMINS_SSE:
+        operation = schema.get("paths", {}).get(chemin, {}).get("post")
+        if operation is not None:
+            operation["responses"]["200"]["content"].pop("application/json", None)
+    app.openapi_schema = schema
+    return app.openapi_schema
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -41,10 +65,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
     )
     app.state.settings = settings
+    # Origines explicites (`settings.cors_origins`), jamais `["*"]` : une API sans état reste une
+    # API qu'on n'ouvre pas à tout le monde par défaut. `allow_credentials=False` — aucune route
+    # n'utilise de cookie ni de session HTTP (décision D1, sans état) ; `GET`/`POST` seuls sont
+    # utilisés, y compris par `POST /v1/conversation` dont la réponse SSE (`text/event-stream`)
+    # traverse ce middleware sans traitement particulier (Starlette le supporte nativement).
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
     install_exception_handlers(app)
     app.include_router(simulation_router)
     app.include_router(referentiel_router)
     app.include_router(conversation_router)
+    app.openapi = lambda: _generer_openapi(app)  # type: ignore[method-assign]
 
     @app.get("/healthz", tags=["infra"])
     async def healthz() -> dict[str, Any]:

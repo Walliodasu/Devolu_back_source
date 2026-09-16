@@ -15,7 +15,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     )
 
     env: Literal["dev", "ci", "prod"] = "dev"
+
+    # Origines autorisées à appeler l'API depuis un navigateur (CORS). Jamais `["*"]` par défaut :
+    # une API sans état reste une API qu'on n'ouvre pas à tout le monde par défaut (voir
+    # `.claude/TODO.md`, lot F, « dettes backend »). Le serveur de dev Angular (`ng serve`) écoute
+    # sur 4200 par défaut ; une origine de production se configure via `DEVOLU_CORS_ORIGINS`
+    # (liste JSON, ex. `["https://devolu.app"]`).
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:4200"])
 
     # Millésime du référentiel appliqué par défaut quand une requête ne fixe pas `as_of`.
     # Volontairement sans valeur par défaut (cf. docstring du module).

@@ -1149,6 +1149,208 @@ montant » (`ResultatBaseline.reponse_brute` reste disponible pour l'audit manue
 
 ---
 
+## F — Front Angular : intégration du POC · ~3 semaines
+
+**Arbitrages tranchés par Wassim (2026-09-16)** : les deux dettes backend sont payées **avant** F0
+(pas de code front tant que CORS et le contrat SSE ne sont pas corrigés) ; **Tailwind** plutôt que
+des tokens CSS maison (`ng new --style=tailwind`) ; **les six étapes F0→F5 enchaînées**, pas d'arrêt
+après F4. F6 (durcissement/mise en ligne) reste hors périmètre initial, avec le `L8` backend.
+
+**État de départ (constaté le 2026-09-16)** : `Devolu_front_source` est **vide** — branche `main`,
+zéro commit, zéro fichier hors `.git`. Il n'existe donc **aucun composant existant à prendre comme
+gabarit** : les conventions de ce lot sont à poser en F0/F1, et c'est la discipline du backend qui
+sert de modèle (docstrings qui expliquent le *pourquoi*, vocabulaire métier en français, aucune
+dépendance sans justification écrite).
+
+**Outillage vérifié sur la machine** : Angular CLI **21.1.4**, Node **24.13.1**, npm **11.8.0**.
+En v21 : `--standalone` par défaut, `--test-runner` **vitest** par défaut, `--zoneless` et
+`--style=tailwind` disponibles en option, `--ai-config=claude` génère un `CLAUDE.md` d'atelier.
+
+### Prérequis backend — deux dettes bloquantes, découvertes en préparant ce plan
+
+- [ ] **CORS absent.** `create_app()` (`src/devolu/main.py`) n'installe aucun `CORSMiddleware` :
+      aucune requête depuis `http://localhost:4200` n'atteindra l'API tant que ce n'est pas fait.
+      **Bloquant absolu pour F0.** À ajouter en autorisant l'origine du serveur de dev, jamais `*`
+      (une API sans état reste une API qu'on n'ouvre pas à tout le monde par défaut).
+- [ ] **Le contrat SSE échappe à `openapi.json`.** `/v1/conversation` documente
+      `application/json` avec un `"schema": {}` vide alors qu'il renvoie `text/event-stream` ;
+      `QuestionOut` et `ResultatConversation` (`api/schemas/conversation.py`) n'apparaissent pas
+      dans `components.schemas`, n'étant jamais passés en `response_model`. La garantie de
+      **D11/ADR-011** (« toute rupture de contrat est un diff d'`openapi.json` en CI ») **ne couvre
+      donc pas la partie conversationnelle** : le front devrait retaper ces types à la main, sans
+      filet. À corriger côté backend (déclarer les schémas d'événements et le bon media type), ou
+      à assumer explicitement comme un écart documenté.
+
+### Conventions du lot (à figer en F0, avant la première feature)
+
+- **Le front ne calcule rien.** Zéro arithmétique côté client : c'est la thèse du projet (le calcul
+  est déterministe, serveur, tracé). Un total recalculé pour l'affichage la trahirait.
+- **Les montants restent des chaînes du premier au dernier pixel.** Le backend sérialise chaque
+  `Decimal` en chaîne JSON exacte (voir `api/schemas/sortie.py`) ; les convertir en `number` perdrait
+  la précision silencieusement. Verrouillé par un type marqué (`type Montant = string & { readonly
+  __montant: unique symbol }`) : une addition sur un `Montant` devient une **erreur de compilation**,
+  pas une revue de code à faire.
+- **Les quotes-parts sont des fractions textuelles** (`"3/8"`, jamais `0.375` — décision D4/ADR-004).
+- **Chaque montant affiché porte sa provenance** : `LigneCalcul` → `article` → `article_version` →
+  `url_source`. Un chiffre sans provenance ne s'affiche pas.
+- **`mentions_legales` et `millesime_referentiel` sont affichés sur tout écran de résultat** — ils
+  sont dans chaque réponse d'API pour cette raison.
+- **Arborescence** : `core/` (singletons transverses), `domain/` (types dérivés du contrat),
+  `features/` (une feature = une route paresseuse), `ui/` (design system présentationnel pur).
+
+### F0 — Socle Angular et contrat d'API · ~3 j
+
+- [ ] Échafaudage :
+      `ng new devolu-front --standalone --zoneless --routing --style=css --test-runner=vitest
+      --package-manager=npm --ai-config=claude --prefix=dv`
+- [ ] `src/app/core/api/openapi.d.ts` — **généré**, jamais édité à la main : script npm
+      `api:types` = `openapi-typescript ../Devolu_back_source/openapi.json -o src/app/core/api/openapi.d.ts`
+      (outil nommé par **ADR-011**, ne pas en choisir un autre).
+- [ ] `src/app/core/api/devolu-api.ts` — `DevolutionApi` : `simuler(requete: SimulationRequest):
+      Observable<SimulationResponse>`, `devolution(...)`, `liquidation(...)`, `droits(...)`,
+      `regles()`, `abattements(asOf)`, `bareme(code)`, `article(code)`. `inject(HttpClient)`,
+      types **tirés d'`openapi.d.ts`**, jamais retapés.
+- [ ] `src/app/core/api/probleme.interceptor.ts` — intercepteur fonctionnel qui traduit un
+      `application/problem+json` (RFC 9457) en erreur typée `ProblemeDetail`, en distinguant les
+      deux catégories que le backend sépare déjà : `configuration-non-geree` et `fait-manquant`
+      (422, « aveu d'ignorance » — à présenter comme une information, jamais comme un échec) des
+      vraies erreurs (5xx).
+- [ ] `src/environments/` — `apiBaseUrl` (dev : `http://127.0.0.1:8000`).
+- [ ] CI GitHub Actions : `npm ci`, lint, `vitest run`, `ng build`, **et la régénération du client**
+      (`npm run api:types && git diff --exit-code`) — le miroir front de
+      `tests/contract/test_openapi_stable.py`.
+
+**Tests** — `api:types` régénéré ne produit aucun diff ; `DevolutionApi.simuler` appelée contre un
+`HttpTestingController` envoie bien le corps attendu ; un 422 `problem+json` ressort en
+`ProblemeDetail` typé, pas en `HttpErrorResponse` brute.
+
+### F1 — Design system « héritage » · ~4 j
+
+Registre visuel visé : **le document notarié, mais aéré et contemporain** — pas de skeuomorphisme
+parcheminé. Filets fins, hiérarchie typographique nette, numérotation d'articles en marge.
+
+- [ ] `ng new --style=tailwind` (tranché par Wassim, 2026-09-16) : `src/styles.css` déclare
+      `@theme` (Tailwind v4, pas de `tailwind.config.js` séparé) — palette *ivoire/parchemin*
+      (fonds), *encre profonde* (texte), **laiton vieilli** (accent, `#B08D57`-ish), vert sombre
+      (validé), bordeaux sourd (alerte), exposée en tokens `--color-*`. Thème sombre = « encre sur
+      nuit », mêmes tokens redéfinis sous `@media (prefers-color-scheme: dark)` — jamais de classe
+      `dark:` posée à la main composant par composant, seule la palette change de valeur.
+- [ ] Typographie : un **serif de titrage** (Fraunces / Newsreader / Spectral — l'acte, la
+      tradition) + un **sans humaniste** pour formulaires et chiffres (Inter / Public Sans).
+      `font-variant-numeric: tabular-nums` **obligatoire** partout où un montant s'aligne.
+- [ ] Primitifs (standalone, `ChangeDetectionStrategy.OnPush`, `input()`/`output()` signaux) :
+      `dv-bouton`, `dv-champ`, `dv-carte`, `dv-tableau`, `dv-badge-article`, `dv-mentions-legales`.
+- [ ] `src/app/ui/montant.pipe.ts` — `MontantPipe` : `Montant` (chaîne) → `"31 388,70 €"` via
+      `Intl.NumberFormat('fr-FR', {style:'currency', currency:'EUR'})` alimenté **par la chaîne**,
+      jamais par un `number` intermédiaire. `QuotePartPipe` : `"3/8"` → fraction typographique.
+- [ ] Route interne `/atelier` listant les primitifs (tenir lieu de Storybook sans la dépendance).
+
+**Tests** — contraste AA vérifié sur les paires de tokens (clair et sombre) ; `MontantPipe` sur des
+valeurs à précision piégeuse (`"0.10"`, `"1000000"`, `"31388.70"`) ; aucun primitif n'importe quoi
+que ce soit de `features/` (test de dépendance).
+
+### F2 — L'annuaire local : la promesse D5 rendue vraie côté front · ~2 j ⭐
+
+C'est **l'étape qui porte la promesse du produit**, pas une commodité d'affichage : si elle est mal
+faite, ADR-005 devient un vœu pieux.
+
+- [ ] `src/app/core/annuaire/annuaire.store.ts` — **SignalStore `@ngrx/signals`** (nommé
+      explicitement par ADR-005) : `{ ref → prenom }`, persistance `sessionStorage` uniquement,
+      jamais envoyée nulle part. Signatures : `nommer(ref, prenom)`, `prenom(ref): Signal<string>`,
+      `oublierTout()`.
+- [ ] `src/app/core/annuaire/ref.factory.ts` — `nouvelleRef(prefixe: 'p'|'bien'|'don'|'legs'|
+      'contrat'|'prime'): Ref`, garantissant `^[a-z][a-z0-9_]*$` (**`REF_PATTERN`**, durci côté
+      backend le 2026-09-16 : un ref non conforme est désormais rejeté en 422). Une ref n'est
+      **jamais** dérivée du prénom saisi.
+- [ ] `src/app/core/annuaire/nom.pipe.ts` — ré-hydrate `ref` → prénom **à l'affichage seulement**.
+
+**Tests** — ⭐ **le test-clé du lot** : un intercepteur de test inspecte **toutes** les requêtes
+sortantes de la suite et **échoue si un prénom présent dans l'annuaire apparaît** dans une URL, un
+en-tête ou un corps. C'est le miroir front de `tests/security/test_aucune_donnee_nominative.py`.
+Plus : `nouvelleRef` respecte `REF_PATTERN` sur 1 000 tirages ; l'annuaire ne survit pas à la
+fermeture d'onglet (`sessionStorage`, pas `localStorage`).
+
+### F3 — Saisie du cas et arbre familial · ~5 j
+
+- [ ] `features/cas/` — formulaire en signaux (typé sur `SimulationRequest` généré) : personnes,
+      liens (enfant / conjoint / PACS), biens (dont démembrement), donations, legs, contrats
+      d'assurance-vie et primes.
+- [ ] `features/cas/arbre/arbre-familial.ts` — **la pièce maîtresse visuelle** : SVG rendu par
+      Angular (`@for` sur des nœuds positionnés), coordonnées calculées par **`d3-hierarchy`**
+      (layout seul, aucune manipulation du DOM par d3 — Angular reste propriétaire du rendu).
+      Doit rendre lisible la **représentation** (souches, degrés) : c'est ce que les cas 03 et 04
+      montrent et ce qu'aucun simulateur gratuit ne sait afficher.
+- [ ] Validation client **miroir** du schéma (refus d'un ref non conforme avant l'aller-retour),
+      sans jamais dupliquer une règle *de calcul*.
+
+**Tests** — les **9 cas de référence** (`eval/cases/*.json` du backend, copiés en fixtures)
+produisent un `SimulationRequest` valide. ⚠️ **Piège connu** : le jeu de référence utilise
+`age_a_la_reference` / `age_usufruitier_a_la_reference`, l'API attend `date_naissance` /
+`age_usufruitier` — appliquer la même transformation que
+`tests/integration/test_simulation_endpoint.py::_entree_brute`.
+
+### F4 — Résultat et sous-graphe de preuve (UC-04) · ~4 j ⭐
+
+**L'écran signature du produit** (CDC, UC-04) : ce qui distingue Dévolu d'un simulateur gratuit.
+
+- [ ] `features/resultat/` — droits par héritier, masse civile, assiette fiscale, total ; quotes-parts
+      en fractions exactes ; `avertissement` affiché en clair quand le backend dégrade
+      (`ConfigurationNonGeree`/`FaitManquant`) — **jamais masqué**.
+- [ ] `features/resultat/preuve/` — **chaque montant est cliquable** et déplie ses `LigneCalcul` :
+      libellé, opération, détail du calcul, article, version de l'article, lien Légifrance.
+- [ ] Bandeau permanent : `millesime_referentiel` + `mentions_legales.texte`.
+
+**Tests** — le cas 01 affiche **31 388,70 €** et `0 €` pour le conjoint (exonération, CGI
+art. 796-0 bis) ; **aucun montant rendu sans provenance** (test structurel sur le composant) ;
+un cas renvoyant `avertissement` non nul l'affiche bien.
+
+### F5 — Conversation LangGraph en SSE (P6) · ~4 j
+
+- [ ] `src/app/core/api/sse-conversation.ts` — ⚠️ **`EventSource` est inutilisable** (il ne fait que
+      du GET ; nos deux routes sont en POST) : client maison `fetch()` + `ReadableStream`, découpage
+      des événements sur `\n\n`, **tolérant au fractionnement en plusieurs chunks réseau**.
+      Signature : `ouvrir(requete): Observable<EvenementConversation>`,
+      `repondre(sessionId, reponse): Observable<EvenementConversation>`.
+- [ ] Types d'événements `session` | `question` | `resultat` | `erreur` — **à écrire à la main tant
+      que la dette backend ci-dessus n'est pas payée**, avec un commentaire qui dit pourquoi.
+- [ ] `features/conversation/` — fil de discussion : question de l'agent (formulée par Gemini),
+      champ de réponse, reprise via `/repondre`, rendu du `rapport` final et des `avertissements`.
+
+**Tests** — parsing SSE sur un flux **fractionné arbitrairement** (le cas qui casse les parseurs
+naïfs) ; un événement `erreur` s'affiche comme tel et n'interrompt pas l'application ; une session
+expirée (404) est présentée comme telle, pas comme une panne.
+
+### F6 — Durcissement et mise en ligne · hors périmètre initial
+
+Budgets de bundle, Lighthouse (perf/a11y), build de production, déploiement statique. À traiter avec
+le `L8 durcissement` du backend, une fois la cible d'hébergement tranchée.
+
+### Choix structurants du lot front
+
+| Choix | Nature | Coût du retour en arrière |
+|---|---|---|
+| `openapi-typescript` comme source des types (ADR-011) | **Engageant** | Élevé — change la façon d'appeler l'API partout |
+| SignalStore `@ngrx/signals` pour l'annuaire (ADR-005) | **Engageant** | Moyen — mais c'est le contrat de confidentialité |
+| Zoneless + signaux partout (pas de Zone.js) | **Engageant** | Élevé — mais c'est la direction d'Angular |
+| Le front ne calcule rien | **Engageant** | Nul techniquement, fatal pour la thèse si trahi |
+| Montants en chaînes marquées (`Montant`) | **Engageant** | Faible, et détecté à la compilation |
+| Palette, typographie (tokens `@theme` Tailwind) | Réversible | Nul |
+| `d3-hierarchy` pour le layout de l'arbre | Réversible | Faible — layout isolé derrière un composant |
+| Tailwind plutôt que CSS maison (tranché 2026-09-16) | Réversible | Faible en F1, croissant ensuite |
+
+### Risques connus
+
+| Risque | Traitement |
+|---|---|
+| **CORS absent côté backend** | Bloquant : à corriger avant la première requête réelle (prérequis ci-dessus) |
+| **Contrat SSE hors OpenAPI** | Types d'événements écrits à la main, sans filet CI — ou dette backend payée d'abord |
+| SSE en POST → pas d'`EventSource` | Client `fetch` + `ReadableStream`, testé sur flux fractionné |
+| `Decimal` en chaîne converti en `number` | Type marqué `Montant` : l'arithmétique ne compile pas |
+| `REF_PATTERN` strict (422) | `nouvelleRef` garantit le motif ; validation avant envoi |
+| Aucun gabarit existant dans le dépôt | Conventions figées en F0/F1 **avant** la première feature |
+
+---
+
 ## 4. Ordre de dépendance
 
 ```

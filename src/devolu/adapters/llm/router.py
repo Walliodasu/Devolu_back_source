@@ -14,12 +14,34 @@ suite de tests qui a déjà peuplé le cache tourne sans clé API ni accès rés
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 
 import litellm
+from litellm.exceptions import (
+    APIConnectionError,
+    InternalServerError,
+    RateLimitError,
+    ServiceUnavailableError,
+    Timeout,
+)
 
 from devolu.ports.llm import AliasModele
 from devolu.settings import Settings
+
+# Erreurs transitoires du palier gratuit Gemini (constatées en conditions réelles : `gemini-flash-
+# latest` renvoie régulièrement un 503 « experiencing high demand » sous charge, jamais une erreur
+# permanente) — jamais une erreur d'authentification ou de requête malformée, qui doit échouer
+# immédiatement plutôt que masquer une vraie cause derrière des tentatives inutiles.
+_ERREURS_TRANSITOIRES: tuple[type[Exception], ...] = (
+    ServiceUnavailableError,
+    RateLimitError,
+    Timeout,
+    APIConnectionError,
+    InternalServerError,
+)
+_TENTATIVES_MAX = 4
+_DELAI_INITIAL_SECONDES = 1.0
 
 
 class LiteLLMRouter:
@@ -49,13 +71,26 @@ class LiteLLMRouter:
             if self._settings.llm_api_key is not None
             else None
         )
-        reponse = litellm.completion(
-            model=modele,
-            api_key=cle_api,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        texte: str = reponse.choices[0].message.content or ""
+        texte = self._completer_avec_reprise(modele, cle_api, prompt)
 
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         chemin_cache.write_text(texte, encoding="utf-8")
         return texte
+
+    def _completer_avec_reprise(self, modele: str, cle_api: str | None, prompt: str) -> str:
+        """Jusqu'à `_TENTATIVES_MAX` essais avec délai croissant sur une erreur transitoire — la
+        dernière exception est relevée telle quelle si toutes les tentatives échouent, jamais
+        absorbée silencieusement."""
+        for tentative in range(1, _TENTATIVES_MAX + 1):
+            try:
+                reponse = litellm.completion(
+                    model=modele,
+                    api_key=cle_api,
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                return str(reponse.choices[0].message.content or "")
+            except _ERREURS_TRANSITOIRES:
+                if tentative == _TENTATIVES_MAX:
+                    raise
+                time.sleep(_DELAI_INITIAL_SECONDES * (2 ** (tentative - 1)))
+        raise AssertionError("boucle de reprise mal formée : aucune issue atteinte")
