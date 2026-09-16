@@ -1,0 +1,21 @@
+{
+  "_note": "Relevé manuel des cas 01 à 03 sur deux simulateurs gratuits en ligne (CDC §2.9, décision Q2 — la seule part du jeu de référence confiée à Wassim). Remplacer chaque `null` par le montant total de droits obtenu (nombre, en euros, sans espace ni symbole), et `url_*` par l'URL du simulateur utilisé. Une valeur laissée à `null` s'affiche « à renseigner » dans eval/rapport.py, jamais une valeur inventée.",
+  "01-socle": {
+    "simulateur_a": null,
+    "url_a": null,
+    "simulateur_b": null,
+    "url_b": null
+  },
+  "02-separation-de-biens": {
+    "simulateur_a": null,
+    "url_a": null,
+    "simulateur_b": null,
+    "url_b": null
+  },
+  "03-representation-une-souche": {
+    "simulateur_a": null,
+    "url_a": null,
+    "simulateur_b": null,
+    "url_b": null
+  }
+}

@@ -59,6 +59,9 @@ down = "docker compose down"
 serve = "uvicorn devolu.main:create_app --factory --reload --port 8000 --app-dir src"
 openapi = { script = "scripts.export_openapi:main" }
 eval = { script = "eval.harness:main" }
+eval-llm-seul = { script = "eval.baselines.llm_seul:main" }
+eval-rag-vectoriel = { script = "eval.baselines.rag_vectoriel:main" }
+eval-rapport = { script = "eval.rapport:main" }
 load-referentiel = { script = "scripts.load_referentiel:main" }
 
 # ---------------------------------------------------------------------------
