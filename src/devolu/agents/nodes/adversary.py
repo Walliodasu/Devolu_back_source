@@ -6,18 +6,28 @@ liste des constats est fixée en Python, jamais laissée au jugement d'un modèl
 relance en français à partir d'un `Constat` déjà posé.
 
 Deux catégories de constat, jamais confondues :
-- **bloquants** (`bloquant=True`) : la donnée manquante empêcherait un résolveur d'aboutir (un
-  bien commun sans régime matrimonial, un démembrement sans âge d'usufruitier — les deux mêmes
-  faits que R2 lève lui-même en `FaitManquant`, détectés ici *avant* d'appeler les résolveurs pour
-  ne jamais les laisser planter en aval) et pour lesquels une réponse peut être repliée dans `case`
-  puis rejouée (`agents/nodes/elicitor.py`, boucle `adversary → elicitor`) ;
-- **de silence** (`bloquant=False`) : rien n'empêche le calcul, mais l'absence totale d'une
-  catégorie de donnée (aucune donation, aucun contrat d'assurance-vie, une souche dont l'auteur est
-  décédé sans aucune descendance renseignée) est le genre d'omission qu'un professionnel
-  demanderait à confirmer. Posés une seule fois, actés dans le rapport final
+- **bloquants** (`bloquant=True`) : la donnée manquante empêcherait un résolveur d'aboutir *et*
+  peut être repliée dans `case` par une réponse en langage libre à une seule valeur substituable
+  (aujourd'hui, seul l'âge de l'usufruitier — un démembrement sans âge — remplit les deux
+  conditions à la fois : R2 lève `FaitManquant` pour ce fait, détecté ici *avant* d'appeler les
+  résolveurs pour ne jamais les laisser planter en aval, et `agents/nodes/elicitor.py` sait
+  reboucler dessus, boucle `adversary → elicitor`) ;
+- **de silence** (`bloquant=False`) : soit rien n'empêche le calcul (aucune donation, aucun
+  contrat d'assurance-vie, une souche dont l'auteur est décédé sans aucune descendance renseignée),
+  soit R2 lèverait bien `FaitManquant` mais la réponse ne peut pas être repliée dans `case` en une
+  seule valeur substituable (un bien commun sans régime matrimonial : y répondre supposerait de
+  faire apparaître un lien conjugal entier, pas une valeur — voir `agents/nodes/elicitor.py`).
+  Dans les deux cas, posés une seule fois, actés dans le rapport final
   (`agents/nodes/redactor.py`), sans tentative de transformer une réponse en langage libre en
-  `Donation`/`Contrat` structuré — ce serait de l'extraction d'entités non bornée, hors du
-  périmètre P6 (voir `.claude/TODO.md`, §0 ter).
+  `Donation`/`Contrat`/lien conjugal structuré — ce serait de l'extraction d'entités non bornée,
+  hors du périmètre P6 (voir `.claude/TODO.md`, §0 ter). **Ne jamais marquer `bloquant=True` un
+  constat que l'élicitor ne sait pas reboucler** : `agents/graph.py::_route_apres_adversary`
+  reboucle vers `elicitor` tant qu'un constat bloquant subsiste, sans egard à qui sait le
+  traiter — un constat bloquant que personne ne traite jamais fait tourner le graphe indéfiniment
+  (`iterations_elicitor` ne progresse que si l'élicitor pose réellement une question), jusqu'à ce
+  que LangGraph lève `GraphRecursionError` en plein flux SSE déjà démarré. C'est exactement le bug
+  trouvé et corrigé lors de la vérification indépendante de P6 : `regime_matrimonial` était classé
+  `bloquant=True` alors qu'aucun nœud ne le traite jamais — corrigé en `bloquant=False` ci-dessous.
 
 `Constat.contexte` ne porte que des fragments dynamiques (`Ref`, code d'article) — jamais une
 phrase déjà composée : c'est `formuler_relance` qui les assemble, après les avoir fait passer par
@@ -69,7 +79,15 @@ def detecter(case: FamilyGraph, defunt: Ref) -> list[Constat]:
                 Constat(
                     code="regime_matrimonial",
                     fondement_article=_ARTICLE_REGIME,
-                    bloquant=True,
+                    # `bloquant=False` : R2 lève bien `FaitManquant` pour ce fait (voir
+                    # `domain.resolvers.r2_liquidation`), mais aucun nœud ne sait le reboucler
+                    # (voir la docstring du module ci-dessus, et `agents/nodes/elicitor.py`) — le
+                    # marquer bloquant ferait tourner `adversary → elicitor` indéfiniment, car
+                    # `_route_apres_adversary` (agents/graph.py) reboucle tant qu'un constat
+                    # bloquant subsiste, sans jamais progresser (`iterations_elicitor` ne
+                    # s'incrémente que si l'élicitor pose réellement une question). Posé une fois
+                    # comme un constat de silence, puis acté comme avertissement.
+                    bloquant=False,
                     contexte={"bien": bien.ref, "defunt": defunt},
                 )
             )
@@ -194,6 +212,7 @@ def adversary(state: SimulationState, llm: LLMRouter) -> SimulationState:
 
 def a_encore_des_constats_bloquants(state: SimulationState) -> bool:
     """Utilisé par `agents/graph.py` pour décider si `adversary → elicitor` doit reboucler : un
-    constat bloquant subsiste (bien commun sans régime, démembrement sans âge) tant que la
-    réponse précédente n'a pas pu être classée en valeur légale (voir `elicitor._classer_age`)."""
+    constat bloquant subsiste (aujourd'hui, seul un démembrement sans âge d'usufruitier peut
+    l'être — voir la docstring du module ci-dessus) tant que la réponse précédente n'a pas pu être
+    classée en valeur légale (voir `elicitor._classer_age`)."""
     return any(c.bloquant for c in detecter(family_graph_de(state), state["defunt"]))

@@ -64,12 +64,24 @@ def _resoudre_devolution_sure(
         return None, str(exc)
 
 
+def _ajouter_avertissement(state: SimulationState, avertissement: str) -> tuple[str, ...]:
+    """Ajoute `avertissement` sans le dupliquer — les nœuds de résolveur (`_devolution`,
+    `_liquidation`) tournent plusieurs fois par conversation (boucle `adversary → elicitor`) et
+    lèvent le même `ConfigurationNonGeree`/`FaitManquant` identique tant que le fait qui en est la
+    cause n'est pas résolu : sans cette déduplication, le rapport final répéterait le même
+    avertissement une fois par passage dans la boucle."""
+    existants = state.get("avertissements", ())
+    if avertissement in existants:
+        return existants
+    return (*existants, avertissement)
+
+
 def _devolution(state: SimulationState, ref: ReferentielReader) -> SimulationState:
     case = family_graph_de(state)
     _, avertissement = _resoudre_devolution_sure(state, case, ref)
     if avertissement is None:
         return {**state}
-    return {**state, "avertissements": (*state.get("avertissements", ()), avertissement)}
+    return {**state, "avertissements": _ajouter_avertissement(state, avertissement)}
 
 
 def _liquidation(state: SimulationState, ref: ReferentielReader) -> SimulationState:
@@ -83,7 +95,7 @@ def _liquidation(state: SimulationState, ref: ReferentielReader) -> SimulationSt
         return {
             **state,
             "liquidation": None,
-            "avertissements": (*state.get("avertissements", ()), str(exc)),
+            "avertissements": _ajouter_avertissement(state, str(exc)),
         }
     return {**state, "liquidation": liquidation_vers_json(liquidation)}
 
