@@ -28,3 +28,6 @@ eval/rapport.md
 # Cache LLM persistant (clé sha256(modèle + prompt), phase P6) — reconstruit à la demande, jamais
 # une source de vérité : voir `adapters/llm/router.py`.
 .cache/
+
+# Copies de travail isolees des sous-agents (Agent tool, isolation: worktree)
+.claude/worktrees/
