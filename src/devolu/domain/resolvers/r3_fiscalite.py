@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_UP, Decimal
+from fractions import Fraction
 
 from devolu.domain.case.models import Contrat, FamilyGraph, Prime
 from devolu.domain.errors import ConfigurationNonGeree
@@ -162,12 +163,27 @@ def _calculer_droits_transmission(
     as_of: date,
     ref: ReferentielReader,
     arrondi: RegleArrondi,
+    fraction_abattement: Fraction = Fraction(1),
+    souche: Ref | None = None,
 ) -> DroitsHeritier:
     """Le calcul partagé par les héritiers civils, les legs et la fraction d'assurance-vie qui
     rejoint le régime successoral ordinaire (art. 757 B, une fois son propre abattement déduit) :
     exonération totale, sinon abattement (cumulé avec le handicap le cas échéant), rappel fiscal
     des donations antérieures de moins de quinze ans (ADR-012 : sur l'abattement *et* les
     tranches), puis barème progressif.
+
+    `fraction_abattement` : la part de l'abattement du lien de parenté qui revient à ce
+    bénéficiaire quand il vient **par représentation** (CGI art. 779, I, al. 2 : « Entre les
+    représentants des enfants prédécédés ou renonçants, cet abattement se divise d'après les règles
+    de la dévolution légale » ; BOFiP BOI-ENR-DMTG-10-50-20, § 70). Elle ne touche **que**
+    l'abattement du lien — l'abattement handicap (art. 779, II) est personnel et reste entier.
+    Aucun arrondi ici (décision D10 : un seul point d'arrondi, sur les droits dus) — 100 000 € x 1/3
+    garde sa valeur exacte.
+
+    Le rappel fiscal ne porte que sur les donations reçues par le bénéficiaire lui-même, jamais sur
+    celles reçues par l'enfant qu'il représente : « l'article 784 du CGI n'impose le rappel des
+    donations antérieures qu'aux donataires, héritiers ou légataires du défunt. Aucun texte n'étend
+    ce rappel aux représentants » (Cass. com., 8 juill. 2026, n° 25-13.219, FS-B).
     """
     exoneration = ref.exoneration(lien_parente, as_of)
     if exoneration is not None:
@@ -203,6 +219,29 @@ def _calculer_droits_transmission(
             detail=f"Abattement applicable au lien {lien_parente!r}",
         )
     ]
+    if abattement is not None and fraction_abattement != 1:
+        abattement_theorique = (
+            abattement.montant
+            * Decimal(fraction_abattement.numerator)
+            / Decimal(fraction_abattement.denominator)
+        )
+        lignes.append(
+            LigneCalcul(
+                libelle="Abattement partagé entre les représentants de la souche",
+                montant=abattement_theorique,
+                operation="abattement",
+                # Même article que la ligne précédente (CGI art. 779, I), dont c'est le second
+                # alinéa : code du référentiel réutilisé tel quel, l'alinéa va dans le détail.
+                article=abattement.article_code,
+                article_version=as_of,
+                detail=(
+                    f"{abattement.montant} € x {fraction_abattement} — art. 779, I, al. 2 : "
+                    f"l'abattement de l'enfant représenté ({souche}) se divise entre ses "
+                    "représentants d'après les règles de la dévolution légale. Valeur exacte, "
+                    "l'arrondi ne porte que sur les droits dus (décision D10)."
+                ),
+            )
+        )
 
     personne = graphe.personnes.get(beneficiaire)
     if (
@@ -560,10 +599,26 @@ def calculer_droits(
     beneficiaires_par_canal: dict[str, list[tuple[Ref, str]]] = {}
 
     if variante is not None and liquidation is not None:
+        # CGI art. 779, I, al. 2 : un seul abattement par enfant représenté, divisé entre ses
+        # représentants « d'après les règles de la dévolution légale ». Cette répartition, R1 l'a
+        # déjà calculée : c'est la part de chaque représentant *au sein* de sa souche — sa
+        # `quote_part` rapportée à celle de toute la souche (subdivision récursive comprise,
+        # C. civ. art. 753). `souche` désigne l'enfant représenté racine, même sur plusieurs
+        # générations (cas 04 : Nina et Léo partagent l'abattement de Bruno, pas celui de Tom).
+        quote_part_par_souche: dict[Ref, Fraction] = {}
+        for heritier in variante.heritiers:
+            if heritier.represente and heritier.souche is not None:
+                quote_part_par_souche[heritier.souche] = (
+                    quote_part_par_souche.get(heritier.souche, Fraction(0)) + heritier.quote_part
+                )
+
         for heritier in variante.heritiers:
             if heritier.demembrement == "usufruit_total":
                 continue  # aucune part de capital à taxer — voir r2_liquidation.liquider
             part_brute = liquidation.parts_brutes.get(heritier.ref, Decimal("0"))
+            fraction_abattement = Fraction(1)
+            if heritier.represente and heritier.souche is not None:
+                fraction_abattement = heritier.quote_part / quote_part_par_souche[heritier.souche]
             resultats.append(
                 _calculer_droits_transmission(
                     graphe,
@@ -574,6 +629,8 @@ def calculer_droits(
                     as_of,
                     ref,
                     arrondi,
+                    fraction_abattement=fraction_abattement,
+                    souche=heritier.souche,
                 )
             )
             if part_brute > 0:
