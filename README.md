@@ -41,7 +41,7 @@ direct.
 ## Vérifier
 
 ```bash
-poe check               # ruff + mypy --strict + 431 tests unitaires
+poe check               # ruff + mypy --strict + 451 tests unitaires
 poe test-integration    # 41 tests contre Redis et Neo4j réels (après poe up)
 poe eval                # rejoue le jeu de référence : 8 cas vérifiés, au centime
 ```
