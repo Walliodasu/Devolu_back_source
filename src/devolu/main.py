@@ -19,7 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 
 from devolu.api.deps import get_referentiel
-from devolu.api.errors import install_exception_handlers
+from devolu.api.errors import FiletErreursInternes, install_exception_handlers
 from devolu.api.routers.conversation import router as conversation_router
 from devolu.api.routers.referentiel import router as referentiel_router
 from devolu.api.routers.simulation import router as simulation_router
@@ -70,6 +70,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # n'utilise de cookie ni de session HTTP (décision D1, sans état) ; `GET`/`POST` seuls sont
     # utilisés, y compris par `POST /v1/conversation` dont la réponse SSE (`text/event-stream`)
     # traverse ce middleware sans traitement particulier (Starlette le supporte nativement).
+    # Ajouté avant CORS, donc exécuté *sous* lui (Starlette empile le dernier ajouté à
+    # l'extérieur) : une erreur imprévue repart avec ses en-têtes CORS — voir sa docstring.
+    app.add_middleware(FiletErreursInternes)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

@@ -9,12 +9,14 @@ from datetime import UTC, date, datetime
 from functools import lru_cache
 
 from langgraph.graph.state import CompiledStateGraph
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from devolu.adapters.llm.router import LiteLLMRouter
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
 from devolu.adapters.redis.checkpoints import construire_checkpointer
 from devolu.agents.graph import construire_graphe
 from devolu.agents.state import SimulationState
+from devolu.api.errors import ServiceIndisponible
 from devolu.ports.llm import LLMRouter
 from devolu.ports.referentiel import ReferentielReader
 from devolu.settings import get_settings
@@ -41,7 +43,17 @@ def get_llm_router() -> LLMRouter:
 def get_graphe() -> CompiledStateGraph[SimulationState, None, SimulationState, SimulationState]:
     """Le graphe LangGraph compilé, construit une seule fois avec son checkpointer Redis (voir
     `adapters.redis.checkpoints`) — jamais reconstruit par requête, comme `get_referentiel`."""
-    checkpointer = construire_checkpointer(get_settings())
+    try:
+        checkpointer = construire_checkpointer(get_settings())
+    except RedisConnectionError as exc:
+        # Cause connue, explication utile : un 503 que le front affiche tel quel, jamais un 500
+        # générique (`lru_cache` ne mémorise pas une exception : le prochain appel réessaie).
+        raise ServiceIndisponible(
+            "redis",
+            "La conversation guidée garde son état dans Redis, qui ne répond pas. Démarrez-le "
+            "(`poe up`, Docker) puis réessayez. Le calcul direct reste disponible depuis "
+            "« Décrire le cas ».",
+        ) from exc
     return construire_graphe(_snapshot(), get_llm_router(), checkpointer)
 
 

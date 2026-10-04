@@ -64,6 +64,59 @@ def probleme(
     )
 
 
+class ServiceIndisponible(Exception):
+    """Une dépendance d'infrastructure (Redis…) ne répond pas : 503, avec une explication que le
+    front peut afficher telle quelle — jamais un 500 générique pour une cause connue."""
+
+    def __init__(self, service: str, message: str) -> None:
+        super().__init__(message)
+        self.service = service
+        self.message = message
+
+
+class FiletErreursInternes:
+    """Middleware ASGI qui transforme toute exception non gérée en 500 `ProblemDetail`.
+
+    Le gestionnaire `Exception` de FastAPI ne suffit pas : Starlette le confie à son
+    `ServerErrorMiddleware`, le plus extérieur de la pile, donc **hors** de `CORSMiddleware`. La
+    réponse 500 repartait alors sans en-tête `Access-Control-Allow-Origin`, et le navigateur la
+    présentait comme une « erreur CORS » au lieu d'un corps lisible — constaté sur l'écran de
+    conversation quand Redis était arrêté. Placé *sous* CORS (voir `main.create_app`), ce filet
+    garantit que même une panne imprévue revient au front avec ses en-têtes et son explication.
+
+    Une exception levée après le début d'une réponse (flux SSE déjà ouvert) ne peut plus devenir
+    une réponse : elle est relancée telle quelle — `api.routers.conversation._flux` la convertit
+    lui-même en événement `erreur`."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        reponse_commencee = False
+
+        async def envoyer(message: Any) -> None:
+            nonlocal reponse_commencee
+            if message["type"] == "http.response.start":
+                reponse_commencee = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, envoyer)
+        except Exception as exc:
+            if reponse_commencee:
+                raise
+            logger.error("erreur_non_geree", type_exception=type(exc).__name__)
+            reponse = probleme(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                title="Erreur interne",
+                detail="Une erreur inattendue est survenue.",
+            )
+            await reponse(scope, receive, send)
+
+
 def install_exception_handlers(app: FastAPI) -> None:
     """Installe les gestionnaires globaux. Appelé une fois, dans `create_app()`."""
 
@@ -125,6 +178,16 @@ def install_exception_handlers(app: FastAPI) -> None:
             detail="Le calcul n'a pas pu aboutir pour une raison interne au référentiel ou au "
             "moteur de calcul.",
             type_="https://devolu.app/erreurs/erreur-domaine",
+        )
+
+    @app.exception_handler(ServiceIndisponible)
+    async def _service_indisponible(_request: Request, exc: ServiceIndisponible) -> JSONResponse:
+        logger.error("service_indisponible", service=exc.service)
+        return probleme(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            title="Service momentanément indisponible",
+            detail=exc.message,
+            type_="https://devolu.app/erreurs/service-indisponible",
         )
 
     @app.exception_handler(Exception)
