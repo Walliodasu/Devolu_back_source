@@ -40,6 +40,10 @@ def construire_checkpointer(settings: Settings) -> RedisSaver:
     processus, comme pour `ReferentielReader`)."""
     saver = RedisSaver(
         redis_url=settings.redis_dsn,
+        # Délai de connexion borné : un hôte Redis injoignable (paquets ignorés, pas de refus)
+        # bloquerait sinon la requête jusqu'au délai TCP du système avant le 503 « service
+        # indisponible ».
+        connection_args={"socket_connect_timeout": 1},
         ttl={"default_ttl": settings.checkpoint_ttl_seconds / 60, "refresh_on_read": False},
     )
     # `BaseRedisSaver.__init__` impose `JsonPlusRedisSerializer()` (voir sa docstring) : on ne le
