@@ -72,6 +72,29 @@ def _arrondir(montant: Decimal, regle: RegleArrondi) -> Decimal:
     return montant.quantize(regle.unite, rounding=_MODES_ARRONDI[regle.mode])
 
 
+# Espace fine insécable (U+202F) : le séparateur de milliers typographique français.
+_ESPACE_FINE = chr(0x202F)
+
+
+def _euros(montant: Decimal) -> str:
+    """« 8 072 », « 87 500,5 » : écriture française d'un montant pour un libellé — à partir du
+    `Decimal` exact, jamais d'un `float`, et sans arrondir ce que la valeur ne dit pas."""
+    entier, _, decimales = format(montant.normalize(), "f").partition(".")
+    signe = "-" if entier.startswith("-") else ""
+    chiffres = entier.lstrip("-")
+    groupes: list[str] = []
+    while chiffres:
+        groupes.insert(0, chiffres[-3:])
+        chiffres = chiffres[:-3]
+    texte = signe + _ESPACE_FINE.join(groupes or ["0"])
+    return f"{texte},{decimales}" if decimales else texte
+
+
+def _pourcentage(taux: Decimal) -> str:
+    """0.05 → « 5 », 0.3125 → « 31,25 »."""
+    return format((taux * 100).normalize(), "f").replace(".", ",")
+
+
 def _appliquer_bareme(
     assiette: Decimal, bareme: Bareme, as_of: date
 ) -> tuple[Decimal, list[LigneCalcul]]:
@@ -91,16 +114,21 @@ def _appliquer_bareme(
             continue
         droits_tranche = montant_tranche * tranche.taux
         total += droits_tranche
-        borne_sup_texte = str(tranche.borne_sup) if tranche.borne_sup is not None else "∞"
-        pct = tranche.taux * 100
+        taux = _pourcentage(tranche.taux)
+        libelle = (
+            f"Tranche au-delà de {_euros(tranche.borne_inf)} € à {taux} %"
+            if tranche.borne_sup is None
+            else f"Tranche de {_euros(tranche.borne_inf)} à {_euros(tranche.borne_sup)} € "
+            f"à {taux} %"
+        )
         lignes.append(
             LigneCalcul(
-                libelle=f"Tranche {tranche.borne_inf} - {borne_sup_texte} € a {pct}%",
+                libelle=libelle,
                 montant=droits_tranche,
                 operation="tranche",
                 article=bareme.article_code,
                 article_version=as_of,
-                detail=f"{montant_tranche} € x {tranche.taux}",
+                detail=f"{_euros(montant_tranche)} € taxés à {taux} %",
             )
         )
     return total, lignes
@@ -216,7 +244,7 @@ def _calculer_droits_transmission(
             operation="abattement",
             article=abattement.article_code if abattement is not None else "—",
             article_version=as_of,
-            detail=f"Abattement applicable au lien {lien_parente!r}",
+            detail=f"Abattement prévu pour le lien de parenté « {lien_parente} » avec le défunt.",
         )
     ]
     if abattement is not None and fraction_abattement != 1:
