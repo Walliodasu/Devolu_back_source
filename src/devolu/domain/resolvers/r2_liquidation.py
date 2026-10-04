@@ -17,6 +17,7 @@ from fractions import Fraction
 
 from devolu.domain.case.models import Bien, Donation, FamilyGraph
 from devolu.domain.errors import ConfigurationNonGeree, FaitManquant
+from devolu.domain.libelles import euros
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.trace import LigneCalcul
 from devolu.domain.values import Ref, age_revolu
@@ -110,7 +111,7 @@ def _valeur_bien_dans_succession(
             article=_ARTICLE_USUFRUIT,
             article_version=as_of,
             detail=(
-                f"{bien.valeur_pleine_propriete} € x {quotite_nue_propriete} "
+                f"{euros(bien.valeur_pleine_propriete)} € x {quotite_nue_propriete} "
                 f"(nue-propriété, art. 669)"
             ),
         )
@@ -180,7 +181,7 @@ def liquider(
                     article=article_regime,
                     article_version=as_of,
                     detail=(
-                        f"{valeur_dans_succession} € x {quote_part_defunt} "
+                        f"{euros(valeur_dans_succession)} € x {quote_part_defunt} "
                         f"(le conjoint garde {regime.quote_part_commune} du bien commun)"
                     ),
                 )
@@ -203,7 +204,7 @@ def liquider(
             operation="constat",
             article=_ARTICLE_MASSE_RESERVE,
             article_version=as_of,
-            detail=f"{actif_brut} € - {passif} €",
+            detail=f"{euros(actif_brut)} € - {euros(passif)} €",
         )
     )
 
@@ -225,7 +226,8 @@ def liquider(
             operation="constat",
             article=_ARTICLE_MASSE_RESERVE,
             article_version=as_of,
-            detail=f"{actif_net} € (actif net) + {donations_reunies} € (donations réunies)",
+            detail=f"{euros(actif_net)} € (actif net) + {euros(donations_reunies)} € "
+            "(donations réunies)",
         ),
     ]
     masse_civile = MasseCivile(
@@ -287,7 +289,8 @@ def liquider(
                 operation="demembrement",
                 article=_ARTICLE_USUFRUIT,
                 article_version=as_of,
-                detail=f"{actif_net} € x {quotite_usufruit} ; la nue-propriété des descendants "
+                detail=f"{euros(actif_net)} € x {quotite_usufruit} ; la nue-propriété des "
+                "descendants "
                 f"vaut donc {quotite_nue_propriete_conjoint} de la masse.",
             )
         )
@@ -311,7 +314,7 @@ def liquider(
                 operation="constat",
                 article=heritier.fondement_article,
                 article_version=as_of,
-                detail=f"{actif_net} € x {quote_part}",
+                detail=f"{euros(actif_net)} € x {quote_part}",
             )
         )
 

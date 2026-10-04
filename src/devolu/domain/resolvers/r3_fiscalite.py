@@ -29,6 +29,7 @@ from fractions import Fraction
 
 from devolu.domain.case.models import Contrat, FamilyGraph, Prime
 from devolu.domain.errors import ConfigurationNonGeree
+from devolu.domain.libelles import euros, pourcentage
 from devolu.domain.referentiel.models import Bareme, RegleArrondi
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.resolvers.r2_liquidation import Liquidation
@@ -72,29 +73,6 @@ def _arrondir(montant: Decimal, regle: RegleArrondi) -> Decimal:
     return montant.quantize(regle.unite, rounding=_MODES_ARRONDI[regle.mode])
 
 
-# Espace fine insécable (U+202F) : le séparateur de milliers typographique français.
-_ESPACE_FINE = chr(0x202F)
-
-
-def _euros(montant: Decimal) -> str:
-    """« 8 072 », « 87 500,5 » : écriture française d'un montant pour un libellé — à partir du
-    `Decimal` exact, jamais d'un `float`, et sans arrondir ce que la valeur ne dit pas."""
-    entier, _, decimales = format(montant.normalize(), "f").partition(".")
-    signe = "-" if entier.startswith("-") else ""
-    chiffres = entier.lstrip("-")
-    groupes: list[str] = []
-    while chiffres:
-        groupes.insert(0, chiffres[-3:])
-        chiffres = chiffres[:-3]
-    texte = signe + _ESPACE_FINE.join(groupes or ["0"])
-    return f"{texte},{decimales}" if decimales else texte
-
-
-def _pourcentage(taux: Decimal) -> str:
-    """0.05 → « 5 », 0.3125 → « 31,25 »."""
-    return format((taux * 100).normalize(), "f").replace(".", ",")
-
-
 def _appliquer_bareme(
     assiette: Decimal, bareme: Bareme, as_of: date
 ) -> tuple[Decimal, list[LigneCalcul]]:
@@ -114,12 +92,11 @@ def _appliquer_bareme(
             continue
         droits_tranche = montant_tranche * tranche.taux
         total += droits_tranche
-        taux = _pourcentage(tranche.taux)
+        taux = pourcentage(tranche.taux)
         libelle = (
-            f"Tranche au-delà de {_euros(tranche.borne_inf)} € à {taux} %"
+            f"Tranche au-delà de {euros(tranche.borne_inf)} € à {taux} %"
             if tranche.borne_sup is None
-            else f"Tranche de {_euros(tranche.borne_inf)} à {_euros(tranche.borne_sup)} € "
-            f"à {taux} %"
+            else f"Tranche de {euros(tranche.borne_inf)} à {euros(tranche.borne_sup)} € à {taux} %"
         )
         lignes.append(
             LigneCalcul(
@@ -128,7 +105,7 @@ def _appliquer_bareme(
                 operation="tranche",
                 article=bareme.article_code,
                 article_version=as_of,
-                detail=f"{_euros(montant_tranche)} € taxés à {taux} %",
+                detail=f"{euros(montant_tranche)} € taxés à {taux} %",
             )
         )
     return total, lignes
@@ -263,7 +240,7 @@ def _calculer_droits_transmission(
                 article=abattement.article_code,
                 article_version=as_of,
                 detail=(
-                    f"{abattement.montant} € x {fraction_abattement} — art. 779, I, al. 2 : "
+                    f"{euros(abattement.montant)} € x {fraction_abattement} — art. 779, I, al. 2 : "
                     f"l'abattement de l'enfant représenté ({souche}) se divise entre ses "
                     "représentants d'après les règles de la dévolution légale. Valeur exacte, "
                     "l'arrondi ne porte que sur les droits dus (décision D10)."
@@ -319,7 +296,7 @@ def _calculer_droits_transmission(
                 operation="rappel",
                 article="CGI art. 784",
                 article_version=as_of,
-                detail=f"{abattement_theorique} € - {montant_rappele} €",
+                detail=f"{euros(abattement_theorique)} € - {euros(montant_rappele)} €",
             )
         )
         assiette_cumulee = max(montant_rappele + part_brute - abattement_theorique, Decimal("0"))
@@ -332,7 +309,8 @@ def _calculer_droits_transmission(
                 operation="rappel",
                 article="CGI art. 784",
                 article_version=as_of,
-                detail=f"{montant_rappele} € + {part_brute} € - {abattement_theorique} €",
+                detail=f"{euros(montant_rappele)} € + {euros(part_brute)} € - "
+                f"{euros(abattement_theorique)} €",
             )
         )
         lignes.extend(lignes_globales)
@@ -345,7 +323,8 @@ def _calculer_droits_transmission(
                 operation="rappel",
                 article="CGI art. 784",
                 article_version=as_of,
-                detail=f"Barème appliqué à {assiette_donation_seule} € (donations - abattement).",
+                detail=f"Barème appliqué à {euros(assiette_donation_seule)} € "
+                "(donations - abattement).",
             )
         )
         droits_dus_brut = droits_globaux - droits_deja_dus
@@ -356,7 +335,7 @@ def _calculer_droits_transmission(
                 operation="rappel",
                 article="CGI art. 784",
                 article_version=as_of,
-                detail=f"{droits_globaux} € - {droits_deja_dus} €",
+                detail=f"{euros(droits_globaux)} € - {euros(droits_deja_dus)} €",
             )
         )
         part_taxable = max(part_brute - abattement_residuel, Decimal("0"))
@@ -559,8 +538,8 @@ def _assiette_fiscale(
             article="CGI art. 784",
             article_version=as_of,
             detail=(
-                f"{actif_net} € + {donations_rappelables} € (donations < 15 ans) + "
-                f"{legs_montant} € (legs)"
+                f"{euros(actif_net)} € + {euros(donations_rappelables)} € (donations < 15 ans) + "
+                f"{euros(legs_montant)} € (legs)"
             ),
         )
     ]
@@ -719,9 +698,10 @@ def _verifier_representation_calculable(
         part = abattement.montant * Decimal(fraction.numerator) / Decimal(fraction.denominator)
         if part < plancher.montant:
             raise ConfigurationNonGeree(
-                f"la part d'abattement de {heritier.ref!r} ({part} €, soit {fraction} de "
+                f"la part d'abattement de {heritier.ref!r} ({euros(part)} €, soit {fraction} de "
                 f"l'abattement de la souche) est inférieure au plancher de l'art. 788, IV "
-                f"({plancher.montant} €) : l'application de ce plancher à un représentant en "
+                f"({euros(plancher.montant)} €) : l'application de ce plancher à un représentant "
+                "en "
                 "ligne directe n'est pas établie — non calculé."
             )
 
