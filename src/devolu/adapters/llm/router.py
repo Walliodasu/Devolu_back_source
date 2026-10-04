@@ -52,7 +52,7 @@ _DELAI_IMPOSE_MAX_SECONDES = 60.0
 
 
 def _delai_avant_reprise(erreur: Exception, tentative: int) -> float:
-    delai = _DELAI_INITIAL_SECONDES * (2 ** (tentative - 1))
+    delai: float = _DELAI_INITIAL_SECONDES * 2.0 ** (tentative - 1)
     if isinstance(erreur, RateLimitError):
         impose = _MOTIF_DELAI_IMPOSE.search(str(erreur))
         if impose is not None:
