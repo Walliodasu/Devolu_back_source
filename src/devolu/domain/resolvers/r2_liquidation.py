@@ -19,7 +19,7 @@ from devolu.domain.case.models import Bien, Donation, FamilyGraph
 from devolu.domain.errors import FaitManquant
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.trace import LigneCalcul
-from devolu.domain.values import Ref
+from devolu.domain.values import Ref, age_revolu
 from devolu.ports.referentiel import ReferentielReader
 
 _ARTICLE_COMMUNAUTE = "C. civ. art. 1401"
@@ -235,11 +235,52 @@ def liquider(
         lignes=tuple(lignes_masse_civile),
     )
 
+    # Variante « usufruit de la totalité » (art. 757) : les descendants ne recueillent que la
+    # nue-propriété, valorisée par le barème de l'art. 669 selon l'âge du conjoint usufruitier au
+    # décès. La version précédente leur attribuait la pleine propriété — droits surévalués en
+    # silence, trouvé en auditant l'écran de résultat. Sans date de naissance du conjoint, rien
+    # n'est deviné : `FaitManquant`, comme pour un bien démembré sans âge d'usufruitier.
+    quotite_nue_propriete_conjoint: Fraction | None = None
+    usufruitier = next((h for h in variante.heritiers if h.demembrement == "usufruit_total"), None)
+    if usufruitier is not None:
+        personne_conjoint = graphe.personnes.get(usufruitier.ref)
+        naissance = personne_conjoint.date_naissance if personne_conjoint is not None else None
+        if naissance is None:
+            raise FaitManquant(
+                code="date_naissance_conjoint",
+                fondement_article=_ARTICLE_USUFRUIT,
+                message=(
+                    f"le conjoint {usufruitier.ref!r} recueille l'usufruit de la totalité : la "
+                    "nue-propriété des descendants se valorise selon son âge au décès (barème de "
+                    "l'art. 669), qui ne peut être calculé sans sa date de naissance"
+                ),
+                ref=usufruitier.ref,
+            )
+        age = age_revolu(naissance, as_of)
+        quotite_usufruit = ref.quotite_usufruit(age, as_of)
+        quotite_nue_propriete_conjoint = Fraction(1) - quotite_usufruit
+        lignes.append(
+            LigneCalcul(
+                libelle=f"Usufruit du conjoint ({age} ans au décès) : {quotite_usufruit} de la "
+                "pleine propriété",
+                montant=actif_net
+                * Decimal(quotite_usufruit.numerator)
+                / Decimal(quotite_usufruit.denominator),
+                operation="demembrement",
+                article=_ARTICLE_USUFRUIT,
+                article_version=as_of,
+                detail=f"{actif_net} € x {quotite_usufruit} ; la nue-propriété des descendants "
+                f"vaut donc {quotite_nue_propriete_conjoint} de la masse.",
+            )
+        )
+
     parts_brutes: dict[Ref, Decimal] = {}
     for heritier in variante.heritiers:
         if heritier.demembrement == "usufruit_total":
             continue  # droit sur l'ensemble de la masse, pas une part du capital — voir docstring
         quote_part = heritier.quote_part
+        if heritier.demembrement == "nue_propriete" and quotite_nue_propriete_conjoint is not None:
+            quote_part = quote_part * quotite_nue_propriete_conjoint
         montant = actif_net * Decimal(quote_part.numerator) / Decimal(quote_part.denominator)
         parts_brutes[heritier.ref] = montant
         lignes.append(
