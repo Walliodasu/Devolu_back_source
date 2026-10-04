@@ -111,6 +111,17 @@ def test_phrase_sourcee_conservee(phrase: str) -> None:
         "Alice doit 3.000.000 € de droits.",  # groupement par points lu en entier
         "Claire paie 7 960 €.",  # ancien artefact de fusion « 796-0 » → 7960
         "La part est taxée à 45 %.",
+        # Écritures de l'unité qui contournaient la comparaison (contre-vérification) :
+        "Bruno paie 734 Euros de frais.",
+        "Bruno paie 734 EUR de frais.",
+        "Bruno paie EUR 734 de frais.",
+        "Bruno paie €734 de frais.",
+        "Les droits sont de 15 mille euros.",
+        "Les droits atteignent 2 millions d'euros.",
+        "Le patrimoine vaut 500 k€.",
+        "Le taux est de 3 pour cent.",
+        "Le taux est de 3 p. 100.",
+        "Le taux est de 3 ‰.",
     ],
 )
 def test_nombre_non_source_supprime(phrase: str) -> None:

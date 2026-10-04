@@ -17,7 +17,8 @@ Les nombres de la trace sont extraits champ par champ (article, libellé, détai
 Risque résiduel assumé : un montant inventé égal à un montant en euros écrit dans la trace (une
 borne de tranche, typiquement) passerait. C'est le prix de pouvoir citer le barème ; un montant
 sans rapport avec la trace, un numéro d'article présenté comme des euros (« 734 € ») ou un taux
-inventé restent supprimés.
+inventé restent supprimés. Seconde limite connue : une unité détachée du nombre (« 734 (€) »)
+n'est pas rattachée, et le nombre est alors jugé comme un nombre sans unité.
 
 Écart assumé vs le CDC (voir `.claude/TODO.md`, P6) : la vérification porte sur la correspondance
 numérique phrase par phrase, pas sur un pointage explicite vers un nœud `Citation` du sous-graphe
@@ -42,18 +43,32 @@ MAX_ITERATIONS = 2
 _TOLERANCE = Decimal("0.01")
 _ESPACES_INTERNES = " " + chr(0xA0) + chr(0x202F)
 
-Unite = Literal["€", "%"] | None
+Unite = Literal["€", "%", "inconnue"] | None
 
-# Un nombre et son unité éventuelle. Première branche : un groupement par points (« 3.000.000 »),
-# lu en entier — sans elle, « 3.000.000 € » se lisait 3 et 0, deux nombres connus. Seconde branche :
-# chiffres groupés par espaces (ordinaire, insécable, fine), décimale à la virgule ou au point.
+# Un nombre et son unité éventuelle, placée après (« 734 € », « 3 pour cent ») ou avant (« €734 »,
+# « EUR 734 »). Nombre : un groupement par points (« 3.000.000 »), lu en entier — sans quoi
+# « 3.000.000 € » se lisait 3 et 0, deux nombres connus — ou des chiffres groupés par espaces
+# (ordinaire, insécable, fine), décimale à la virgule ou au point. Un multiplicateur (« k€ »,
+# « 15 mille euros », « 2 millions d'euros ») ou un pour-mille rend l'unité « inconnue », jamais
+# sourcée : la phrase est supprimée plutôt que de recalculer un nombre multiplié. Contournements
+# trouvés en contre-vérification indépendante.
 _PATTERN_NOMBRE = re.compile(
+    r"(?P<avant>(?:€|\beur\b)\s*)?"
     r"(?P<nombre>\d{1,3}(?:\.\d{3})+(?![\d.,])|\d[\d" + _ESPACES_INTERNES + r"]*(?:[.,]\d+)?)"
-    r"\s*(?P<unite>€|euros?\b|%)?"
+    r"\s*(?P<unite>"
+    r"(?:k|m|md|mds)\s*€|(?:mille|millions?|milliards?)\b|‰"  # multiplicateurs : inconnue
+    r"|€|eur(?:os?)?\b"
+    r"|%|\uff05|pour\s*cent\b|pourcent\b|p\.\s*100\b"
+    r")?",
+    re.IGNORECASE,
 )
+_UNITES_INCONNUES = re.compile(r"^(?:(?:k|m|md|mds)\s*€|mille|millions?|milliards?|‰)$", re.I)
+_UNITES_POURCENT = re.compile(r"^(?:%|\uff05|pour\s*cent|pourcent|p\.\s*100)$", re.I)
 # Fin de phrase : un point, sauf derrière les abréviations des citations (« C. civ. art. 757 »,
 # « al. 2 ») — coupée là, la phrase perdait son numéro d'article dans un fragment à part.
-_PATTERN_PHRASE = re.compile(r"(?<!\bC\.)(?<!\bciv\.)(?<!\bart\.)(?<!\bal\.)(?<=[.!?])\s+")
+_PATTERN_PHRASE = re.compile(
+    r"(?<!\bC\.)(?<!\bciv\.)(?<!\bart\.)(?<!\bal\.)(?<!\bp\.)(?<=[.!?])\s+"
+)
 
 
 def _extraire_nombres(texte: str) -> list[tuple[Decimal, Unite]]:
@@ -66,9 +81,11 @@ def _extraire_nombres(texte: str) -> list[tuple[Decimal, Unite]]:
             brut = brut.replace(espace, "")
         unite_brute = correspondance.group("unite")
         unite: Unite = None
-        if unite_brute == "%":
+        if unite_brute is not None and _UNITES_INCONNUES.match(unite_brute):
+            unite = "inconnue"
+        elif unite_brute is not None and _UNITES_POURCENT.match(unite_brute):
             unite = "%"
-        elif unite_brute is not None:
+        elif unite_brute is not None or correspondance.group("avant") is not None:
             unite = "€"
         try:
             nombres.append((Decimal(brut.replace(",", ".")), unite))
@@ -85,6 +102,8 @@ class _Connus:
     nombres_ecrits: list[Decimal] = field(default_factory=list)
 
     def source(self, nombre: Decimal, unite: Unite) -> bool:
+        if unite == "inconnue":
+            return False
         if unite == "€":
             candidats: Iterable[Decimal] = (*self.montants, *self.euros_ecrits)
         elif unite == "%":
