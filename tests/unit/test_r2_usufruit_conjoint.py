@@ -29,8 +29,15 @@ from fractions import Fraction
 import pytest
 
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
-from devolu.domain.case.models import Bien, FamilyGraph, LienConjoint, LienEnfant, Personne
-from devolu.domain.errors import FaitManquant
+from devolu.domain.case.models import (
+    Bien,
+    Demembrement,
+    FamilyGraph,
+    LienConjoint,
+    LienEnfant,
+    Personne,
+)
+from devolu.domain.errors import ConfigurationNonGeree, FaitManquant
 from devolu.domain.resolvers.r1_devolution import (
     DevolutionVariante,
     OptionConjoint,
@@ -211,6 +218,25 @@ def test_conjoint_sans_date_de_naissance_fait_manquant(referentiel: ReferentielS
     assert exc_info.value.code == "date_naissance_conjoint"
     assert exc_info.value.ref == "claire"
     assert exc_info.value.fondement_article == _ARTICLE_669
+
+
+def test_usufruit_conjoint_sur_bien_deja_demembre_signale(referentiel: ReferentielSnapshot) -> None:
+    """Le défunt n'avait que la nue-propriété d'un bien (usufruitier tiers de 85 ans) et le conjoint
+    opte pour l'usufruit de la totalité : empiler les deux barèmes de l'art. 669 serait une
+    approximation non établie — la configuration est signalée, jamais calculée."""
+    graphe, defunt, _ = _graphe_cas_01(date(1956, 3, 10))
+    bien_demembre = Bien(
+        ref="maison",
+        proprietaire=defunt,
+        valeur_pleine_propriete=Decimal("500000"),
+        demembrement=Demembrement(role_defunt="nu_proprietaire", age_usufruitier=85),
+    )
+    graphe = replace(graphe, biens=(*graphe.biens, bien_demembre))
+    devolution = resoudre_devolution(graphe, defunt, AS_OF, "usufruit_total", referentiel)
+    (variante,) = devolution.variantes
+
+    with pytest.raises(ConfigurationNonGeree):
+        liquider(graphe, defunt, variante, AS_OF, referentiel)
 
 
 def test_variante_quart_pp_inchangee(referentiel: ReferentielSnapshot) -> None:

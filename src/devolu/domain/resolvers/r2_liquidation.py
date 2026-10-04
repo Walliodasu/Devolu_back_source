@@ -16,7 +16,7 @@ from decimal import Decimal
 from fractions import Fraction
 
 from devolu.domain.case.models import Bien, Donation, FamilyGraph
-from devolu.domain.errors import FaitManquant
+from devolu.domain.errors import ConfigurationNonGeree, FaitManquant
 from devolu.domain.resolvers.r1_devolution import DevolutionVariante
 from devolu.domain.trace import LigneCalcul
 from devolu.domain.values import Ref, age_revolu
@@ -243,6 +243,24 @@ def liquider(
     quotite_nue_propriete_conjoint: Fraction | None = None
     usufruitier = next((h for h in variante.heritiers if h.demembrement == "usufruit_total"), None)
     if usufruitier is not None:
+        # Un bien dont le défunt n'avait que la nue-propriété : l'usufruit du conjoint ne porterait
+        # que sur cette nue-propriété, sans jouissance avant l'extinction du premier usufruit. Son
+        # traitement au regard de l'art. 669 (« usufruits ouverts au jour de la mutation ») n'est
+        # pas établi par le référentiel : empiler les deux barèmes serait une approximation
+        # silencieuse — trouvé par la vérification indépendante de l'usufruit du conjoint.
+        nue_propriete_du_defunt = [
+            b.ref
+            for b in graphe.biens
+            if b.proprietaire == defunt
+            and b.demembrement is not None
+            and b.demembrement.role_defunt == "nu_proprietaire"
+        ]
+        if nue_propriete_du_defunt:
+            raise ConfigurationNonGeree(
+                "le conjoint recueille l'usufruit de la totalité alors que le défunt n'avait que "
+                "la nue-propriété d'un bien : la valorisation de ce double démembrement (CGI art. "
+                "669) n'est pas couverte par le simulateur"
+            )
         personne_conjoint = graphe.personnes.get(usufruitier.ref)
         naissance = personne_conjoint.date_naissance if personne_conjoint is not None else None
         if naissance is None:
