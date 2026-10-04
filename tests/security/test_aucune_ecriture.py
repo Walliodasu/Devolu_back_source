@@ -19,7 +19,7 @@ from devolu.settings import Settings
 
 pytestmark = pytest.mark.integration
 
-_URI = "bolt://localhost:7687"
+_URI = "bolt://127.0.0.1:7687"
 _AUTH = ("neo4j", "devolu-dev-only")
 
 
@@ -39,7 +39,7 @@ def _compter_noeuds() -> int:
         driver.verify_connectivity()
     except ServiceUnavailable:
         driver.close()
-        pytest.skip("Neo4j indisponible sur bolt://localhost:7687 — `poe up` avant ce test.")
+        pytest.skip("Neo4j indisponible sur bolt://127.0.0.1:7687 — `poe up` avant ce test.")
     try:
         with driver.session() as session:
             resultat = session.run("MATCH (n) RETURN count(n) AS n").single()

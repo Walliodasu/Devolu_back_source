@@ -36,7 +36,7 @@ from tests.helpers_llm import LLMFactice
 pytestmark = pytest.mark.integration
 
 AS_OF = date(2026, 9, 15)
-_REDIS_URL = "redis://localhost:6379/0"
+_REDIS_URL = "redis://127.0.0.1:6379/0"
 
 
 def _redis_disponible() -> bool:
@@ -50,7 +50,7 @@ def _redis_disponible() -> bool:
 @pytest.fixture
 def graphe_et_client_redis() -> tuple[object, redis.Redis]:
     if not _redis_disponible():
-        pytest.skip("Redis indisponible sur localhost:6379 — `poe up` avant ce test.")
+        pytest.skip("Redis indisponible sur 127.0.0.1:6379 — `poe up` avant ce test.")
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         env="ci",

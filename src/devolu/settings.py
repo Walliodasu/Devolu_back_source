@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     millesime_referentiel: str
 
     # Redis — checkpoints de conversation anonymes, TTL court (cf. décisions D2 et D5).
-    redis_dsn: str = "redis://localhost:6379/0"
+    redis_dsn: str = "redis://127.0.0.1:6379/0"
     checkpoint_ttl_seconds: int = 7200
 
     # Neo4j — source d'autorité du référentiel public, hors chemin de calcul (décision D2).

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.integration
 
 AS_OF = date(2026, 9, 15)
 
-_URI = "bolt://localhost:7687"
+_URI = "bolt://127.0.0.1:7687"
 _AUTH = ("neo4j", "devolu-dev-only")
 
 
@@ -43,7 +43,7 @@ def neo4j() -> Neo4jReferentielSnapshot:
     except ServiceUnavailable:
         driver.close()
         pytest.skip(
-            "Neo4j indisponible sur bolt://localhost:7687 — `poe up` puis "
+            "Neo4j indisponible sur bolt://127.0.0.1:7687 — `poe up` puis "
             "`poe load-referentiel` avant `poe test-integration`."
         )
     adaptateur = Neo4jReferentielSnapshot(driver)
