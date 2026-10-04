@@ -51,9 +51,9 @@ def get_graphe() -> CompiledStateGraph[SimulationState, None, SimulationState, S
         # générique (`lru_cache` ne mémorise pas une exception : le prochain appel réessaie).
         raise ServiceIndisponible(
             "redis",
-            "La conversation guidée garde son état dans Redis, qui ne répond pas. Démarrez-le "
-            "(`poe up`, Docker) puis réessayez. Le calcul direct reste disponible depuis "
-            "« Décrire le cas ».",
+            "La conversation guidée garde son état dans Redis, qui ne répond pas : démarrez-le "
+            "(commande « poe up », avec Docker) puis réessayez. Le calcul direct, lui, n'en "
+            "dépend pas et reste disponible.",
         ) from exc
     return construire_graphe(_snapshot(), get_llm_router(), checkpointer)
 
