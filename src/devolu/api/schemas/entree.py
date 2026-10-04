@@ -17,7 +17,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from devolu.domain.values import REF_PATTERN
 
@@ -34,6 +34,12 @@ OptionConjoint = Literal["quart_pp", "usufruit_total", "non_exercee", "sans_obje
 # d'`agents/nodes/redactor.py` (décision D5/ADR-005 violée dès le premier cas réel qui choisirait
 # des identifiants lisibles plutôt que des codes opaques).
 Ref = Annotated[str, StringConstraints(pattern=REF_PATTERN, min_length=1, max_length=64)]
+
+# Un montant saisi : positif ou nul, fini. Sans cette borne, une valeur de bien négative passait
+# le schéma et donnait silencieusement 0 € de droits (trouvé en vérification indépendante du front).
+Montant = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
+# Un âge en années révolues — borne large, mais jamais négatif ni absurde.
+Age = Annotated[int, Field(ge=0, le=130)]
 
 
 class Personne(BaseModel):
@@ -81,7 +87,7 @@ class Demembrement(BaseModel):
 
     role_defunt: RoleDemembrement
     tiers_ref: Ref | None = None
-    age_usufruitier: int | None = None
+    age_usufruitier: Age | None = None
 
 
 class Bien(BaseModel):
@@ -89,7 +95,7 @@ class Bien(BaseModel):
 
     ref: Ref
     proprietaire: Ref
-    valeur_pleine_propriete: Decimal
+    valeur_pleine_propriete: Montant
     propre_ou_commun: ProprieteOuCommun = "propre"
     demembrement: Demembrement | None = None
 
@@ -101,7 +107,7 @@ class Donation(BaseModel):
     consentie_par: Ref
     consentie_a: Ref
     date: date
-    montant: Decimal
+    montant: Montant
 
 
 class Legs(BaseModel):
@@ -109,16 +115,16 @@ class Legs(BaseModel):
 
     consenti_par: Ref
     consenti_a: Ref
-    montant: Decimal
+    montant: Montant
 
 
 class Prime(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ref: Ref
-    montant: Decimal
+    montant: Montant
     date_versement: date
-    age_souscripteur_au_versement: int
+    age_souscripteur_au_versement: Age
 
 
 class Contrat(BaseModel):
@@ -144,3 +150,19 @@ class SimulationRequest(BaseModel):
     legs: list[Legs] = Field(default_factory=list)
     contrats: list[Contrat] = Field(default_factory=list)
     option_conjoint: OptionConjoint = "sans_objet"
+
+    @model_validator(mode="after")
+    def _naissances_avant_le_deces(self) -> SimulationRequest:
+        verifier_naissances(self.famille, self.as_of)
+        return self
+
+
+def verifier_naissances(famille: ArbreFamilial, as_of: date) -> None:
+    """Une personne née après le décès rendrait l'âge négatif (barème de l'art. 669) : la requête
+    est refusée en 422, jamais calculée — c'était un 500 sur l'usufruit du conjoint. Partagé avec
+    `schemas.conversation.ConversationRequest`."""
+    for personne in famille.personnes:
+        if personne.date_naissance is not None and personne.date_naissance > as_of:
+            raise ValueError(
+                f"la date de naissance de {personne.ref!r} est postérieure à la date du décès"
+            )

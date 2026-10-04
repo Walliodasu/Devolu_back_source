@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from datetime import date
 
 from langgraph.types import interrupt
 
@@ -154,7 +155,7 @@ def elicitor(state: SimulationState, ref: ReferentielReader, llm: LLMRouter) -> 
                 origine="elicitor",
             )
             reponse = str(interrupt(dataclasses.asdict(question)))
-            return {
+            etat_apres_option: SimulationState = {
                 **state,
                 "option_conjoint": _classer_option_conjoint(reponse),
                 "iterations_elicitor": iterations + 1,
@@ -163,8 +164,98 @@ def elicitor(state: SimulationState, ref: ReferentielReader, llm: LLMRouter) -> 
                     EchangeElicitation(question=question, reponse=reponse),
                 ),
             }
+            # Même passage : le graphe ne revient à l'élicitor que s'il reste un constat, et
+            # l'usufruit tout juste choisi exige la date de naissance du conjoint (art. 669).
+            return _eliciter_naissance_conjoint(etat_apres_option, case_entree, defunt, as_of)
 
     # Rien à élicitier, ou borne atteinte : on avance avec l'option connue, ou avec "non_exercee"
     # pour laisser le résolveur suivant exposer l'ambiguïté restante lui-même (décision D7),
     # exactement comme le fait déjà l'API sans état.
-    return {**state, "option_conjoint": option_conjoint or "non_exercee"}
+    return _eliciter_naissance_conjoint(
+        {**state, "option_conjoint": option_conjoint or "non_exercee"}, case_entree, defunt, as_of
+    )
+
+
+_ARTICLE_USUFRUIT = "CGI art. 669"
+_MOIS = {
+    "janvier": 1, "fevrier": 2, "février": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+    "juillet": 7, "aout": 8, "août": 8, "septembre": 9, "octobre": 10, "novembre": 11,
+    "decembre": 12, "décembre": 12,
+}  # fmt: skip
+_PATTERN_DATE_NUMERIQUE = re.compile(r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})\b")
+_PATTERN_DATE_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_PATTERN_DATE_LETTRES = re.compile(r"\b(\d{1,2})(?:er)?\s+([a-zéû]+)\s+(\d{4})\b", re.IGNORECASE)
+
+
+def _classer_date(reponse: str, as_of: date) -> date | None:
+    """« 10/03/1956 », « 1956-03-10 », « 10 mars 1956 » → une date ; jamais une date devinée à
+    partir d'un âge (« 70 ans » ne dit pas si l'anniversaire est passé). Une date impossible ou
+    postérieure au décès est refusée."""
+    texte = reponse.strip()
+    candidats: list[tuple[int, int, int]] = []
+    if (iso := _PATTERN_DATE_ISO.search(texte)) is not None:
+        candidats.append((int(iso.group(1)), int(iso.group(2)), int(iso.group(3))))
+    if (num := _PATTERN_DATE_NUMERIQUE.search(texte)) is not None:
+        candidats.append((int(num.group(3)), int(num.group(2)), int(num.group(1))))
+    if (let := _PATTERN_DATE_LETTRES.search(texte)) is not None:
+        mois = _MOIS.get(let.group(2).lower())
+        if mois is not None:
+            candidats.append((int(let.group(3)), mois, int(let.group(1))))
+    for annee, mois_, jour in candidats:
+        try:
+            resultat = date(annee, mois_, jour)
+        except ValueError:
+            continue
+        if resultat <= as_of:
+            return resultat
+    return None
+
+
+def _eliciter_naissance_conjoint(
+    state: SimulationState, case_entree: SimulationRequest, defunt: str, as_of: date
+) -> SimulationState:
+    """Le conjoint recueille l'usufruit de la totalité sans date de naissance connue : R2 ne peut
+    valoriser la nue-propriété des enfants (`FaitManquant`, barème de l'art. 669), et la
+    conversation affichait un total à zéro. La question est posée d'un texte fixe — aucun appel
+    LLM nécessaire pour demander une date."""
+    iterations = state.get("iterations_elicitor", 0)
+    if state.get("option_conjoint") != "usufruit_total" or iterations >= MAX_ITERATIONS:
+        return state
+    conjoint = next(
+        (
+            lien.epoux_b if lien.epoux_a == defunt else lien.epoux_a
+            for lien in case_entree.famille.liens_conjoint
+            if defunt in (lien.epoux_a, lien.epoux_b)
+        ),
+        None,
+    )
+    personne = next((p for p in case_entree.famille.personnes if p.ref == conjoint), None)
+    if personne is None or personne.date_naissance is not None:
+        return state
+    question = Question(
+        code="date_naissance_conjoint",
+        texte=(
+            f"Quelle est la date de naissance de {personne.ref} ? L'usufruit se valorise selon "
+            "l'âge du conjoint au décès (barème de l'article 669 du CGI). Par exemple : 10/03/1956."
+        ),
+        fondement_article=_ARTICLE_USUFRUIT,
+        origine="elicitor",
+    )
+    reponse = str(interrupt(dataclasses.asdict(question)))
+    nouvel_etat: SimulationState = {
+        **state,
+        "iterations_elicitor": iterations + 1,
+        "historique_elicitation": (
+            *state.get("historique_elicitation", ()),
+            EchangeElicitation(question=question, reponse=reponse),
+        ),
+    }
+    naissance = _classer_date(reponse, as_of)
+    if naissance is not None:
+        personnes = [
+            p.model_copy(update={"date_naissance": naissance}) if p.ref == personne.ref else p
+            for p in case_entree.famille.personnes
+        ]
+        famille = case_entree.famille.model_copy(update={"personnes": personnes})
+        nouvel_etat["case"] = case_vers_json(case_entree.model_copy(update={"famille": famille}))
+    return nouvel_etat

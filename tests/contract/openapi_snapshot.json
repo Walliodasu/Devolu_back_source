@@ -78,6 +78,7 @@
           "valeur_pleine_propriete": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -216,6 +217,8 @@
           "age_usufruitier": {
             "anyOf": [
               {
+                "maximum": 130.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -365,6 +368,7 @@
           "montant": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -632,6 +636,7 @@
           "montant": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
@@ -937,6 +942,8 @@
         "additionalProperties": false,
         "properties": {
           "age_souscripteur_au_versement": {
+            "maximum": 130.0,
+            "minimum": 0.0,
             "title": "Age Souscripteur Au Versement",
             "type": "integer"
           },
@@ -948,6 +955,7 @@
           "montant": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {

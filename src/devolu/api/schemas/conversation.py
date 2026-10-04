@@ -14,9 +14,17 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from devolu.api.schemas.entree import ArbreFamilial, Bien, Contrat, Donation, Legs, Ref
+from devolu.api.schemas.entree import (
+    ArbreFamilial,
+    Bien,
+    Contrat,
+    Donation,
+    Legs,
+    Ref,
+    verifier_naissances,
+)
 from devolu.api.schemas.sortie import FiscaliteOut
 
 OptionConjoint = Literal["quart_pp", "usufruit_total", "non_exercee", "sans_objet"]
@@ -33,6 +41,11 @@ class ConversationRequest(BaseModel):
     legs: list[Legs] = Field(default_factory=list)
     contrats: list[Contrat] = Field(default_factory=list)
     option_conjoint: OptionConjoint | None = None
+
+    @model_validator(mode="after")
+    def _naissances_avant_le_deces(self) -> ConversationRequest:
+        verifier_naissances(self.famille, self.as_of)
+        return self
 
 
 class ReponseUtilisateur(BaseModel):
