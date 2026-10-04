@@ -14,6 +14,7 @@ suite de tests qui a déjà peuplé le cache tourne sans clé API ni accès rés
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from pathlib import Path
 
@@ -42,6 +43,21 @@ _ERREURS_TRANSITOIRES: tuple[type[Exception], ...] = (
 )
 _TENTATIVES_MAX = 4
 _DELAI_INITIAL_SECONDES = 1.0
+# Le palier gratuit limite à 5 requêtes par minute et par modèle, et son refus (429) indique le
+# délai à respecter (`"retryDelay": "12s"`). Les délais exponentiels ci-dessus (1, 2, 4 s)
+# abandonnaient avant : constaté en générant `eval/rapport.md`. Ce délai est donc respecté, borné
+# pour qu'une conversation ne reste jamais suspendue plus d'une minute sur une seule tentative.
+_MOTIF_DELAI_IMPOSE = re.compile(r'"?retryDelay"?\s*:\s*"(\d+(?:\.\d+)?)s"')
+_DELAI_IMPOSE_MAX_SECONDES = 60.0
+
+
+def _delai_avant_reprise(erreur: Exception, tentative: int) -> float:
+    delai = _DELAI_INITIAL_SECONDES * (2 ** (tentative - 1))
+    if isinstance(erreur, RateLimitError):
+        impose = _MOTIF_DELAI_IMPOSE.search(str(erreur))
+        if impose is not None:
+            delai = max(delai, min(float(impose.group(1)) + 1, _DELAI_IMPOSE_MAX_SECONDES))
+    return delai
 
 
 class LiteLLMRouter:
@@ -89,8 +105,8 @@ class LiteLLMRouter:
                     messages=[{"role": "user", "content": prompt}],
                 )
                 return str(reponse.choices[0].message.content or "")
-            except _ERREURS_TRANSITOIRES:
+            except _ERREURS_TRANSITOIRES as erreur:
                 if tentative == _TENTATIVES_MAX:
                     raise
-                time.sleep(_DELAI_INITIAL_SECONDES * (2 ** (tentative - 1)))
+                time.sleep(_delai_avant_reprise(erreur, tentative))
         raise AssertionError("boucle de reprise mal formée : aucune issue atteinte")
