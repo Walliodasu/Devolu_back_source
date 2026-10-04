@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, RunnableConfig  # type: ignore[attr-defined]
 
-from devolu.agents.state import SimulationState, etat_initial, fiscalite_de
+from devolu.agents.state import SimulationState, etat_initial, fiscalite_de, liquidation_de
 from devolu.api.deps import get_graphe
 from devolu.api.errors import probleme
 from devolu.api.schemas.conversation import (
@@ -164,6 +164,7 @@ def _flux(
         rapport=resultat.get("rapport_final") or "",
         avertissements=tuple(resultat.get("avertissements", ())),
         droits_total=fiscalite.total,
+        liquidation_complete=liquidation_de(resultat) is not None,
     )
     yield _evenement("resultat", sortie.model_dump(mode="json"))
 

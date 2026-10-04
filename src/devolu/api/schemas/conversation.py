@@ -97,3 +97,7 @@ class ResultatConversation(BaseModel):
     rapport: str
     avertissements: tuple[str, ...]
     droits_total: Decimal
+    # `False` quand la succession elle-même n'a pas pu être liquidée (fait manquant, situation non
+    # couverte) : `droits_total` ne couvre alors que les legs et l'assurance-vie — le front doit le
+    # présenter comme partiel, jamais comme le total de la succession.
+    liquidation_complete: bool

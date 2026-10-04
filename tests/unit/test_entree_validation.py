@@ -68,3 +68,33 @@ def test_naissance_le_jour_du_deces_acceptee() -> None:
     cas = _cas()
     cas["famille"]["personnes"][1]["date_naissance"] = date(2026, 9, 15).isoformat()
     SimulationRequest.model_validate(cas)
+
+
+@pytest.mark.parametrize(
+    "modif",
+    [
+        {"valeur": "-5000"},  # contexte pydantic : Decimal('0'), non sérialisable en JSON
+        {"naissance": "2030-01-01"},  # contexte pydantic : l'exception du validateur
+        {"age": 150},
+    ],
+)
+def test_le_refus_passe_par_http_en_422_lisible(modif: dict[str, Any]) -> None:
+    """Régression : valider le modèle seul ne suffisait pas — le gestionnaire de 422 renvoyait
+    le contexte des erreurs pydantic, et sa sérialisation JSON échouait en 500."""
+    from fastapi.testclient import TestClient
+
+    from devolu.main import create_app
+
+    cas = _cas()
+    if "valeur" in modif:
+        cas["biens"][0]["valeur_pleine_propriete"] = modif["valeur"]
+    if "naissance" in modif:
+        cas["famille"]["personnes"][1]["date_naissance"] = modif["naissance"]
+    if "age" in modif:
+        cas["biens"][0]["demembrement"] = {"role_defunt": "nu_proprietaire", "age_usufruitier": 150}
+    client = TestClient(create_app(), raise_server_exceptions=False)
+
+    reponse = client.post("/v1/simulation", json=cas)
+
+    assert reponse.status_code == 422
+    assert reponse.json()["erreurs"]

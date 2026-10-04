@@ -127,7 +127,12 @@ def install_exception_handlers(app: FastAPI) -> None:
             title="Requête invalide",
             detail="Le corps de la requête ne respecte pas le schéma attendu.",
             type_="https://devolu.app/erreurs/requete-invalide",
-            erreurs=exc.errors(),
+            # Sans le contexte : il peut porter un `Decimal` (borne `ge=0`) ou l'exception d'un
+            # validateur, que JSON ne sait pas sérialiser — le 422 devenait un 500.
+            erreurs=[
+                {cle: valeur for cle, valeur in erreur.items() if cle not in ("ctx", "url")}
+                for erreur in exc.errors()
+            ],
         )
 
     @app.exception_handler(StarletteHTTPException)

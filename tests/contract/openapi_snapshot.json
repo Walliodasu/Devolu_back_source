@@ -1048,6 +1048,10 @@
           "fiscalite": {
             "$ref": "#/components/schemas/FiscaliteOut"
           },
+          "liquidation_complete": {
+            "title": "Liquidation Complete",
+            "type": "boolean"
+          },
           "rapport": {
             "title": "Rapport",
             "type": "string"
@@ -1057,7 +1061,8 @@
           "fiscalite",
           "rapport",
           "avertissements",
-          "droits_total"
+          "droits_total",
+          "liquidation_complete"
         ],
         "title": "ResultatConversation",
         "type": "object"
