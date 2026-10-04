@@ -163,9 +163,7 @@ def test_entree_sans_champ_nominatif_est_acceptee_conversation(
     client_conversation: TestClient,
 ) -> None:
     """Contre-épreuve, comme pour `/v1/simulation` ci-dessus."""
-    with client_conversation.stream(
-        "POST", "/v1/conversation", json=_ENTREE_MINIMALE
-    ) as reponse:
+    with client_conversation.stream("POST", "/v1/conversation", json=_ENTREE_MINIMALE) as reponse:
         assert reponse.status_code == 200
 
 

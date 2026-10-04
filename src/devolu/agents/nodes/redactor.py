@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from devolu.agents.state import SimulationState, fiscalite_de, liquidation_de
+from devolu.domain.libelles import article_lisible, euros
 from devolu.domain.trace import LigneCalcul
 from devolu.ports.llm import LLMRouter
 
@@ -25,8 +26,10 @@ _GABARIT_REDACTION = (
     "ci-dessous, n'invente aucun montant ni aucune règle qui n'y figure pas, et ne donne aucun "
     "conseil juridique (ce n'est pas un acte notarié). Chaque ligne est un fait déjà calculé, "
     "sourcé par son article :\n\n{faits}\n\n"
-    "Rédige un paragraphe de synthèse, puis un court détail par bénéficiaire si plusieurs "
-    "personnes sont concernées."
+    "Rédige un paragraphe de synthèse, puis un court paragraphe par bénéficiaire si plusieurs "
+    "personnes sont concernées. Écris du texte brut, sans aucune mise en forme Markdown (ni "
+    "titre, ni gras, ni liste à puces) : des paragraphes séparés par une ligne vide. Recopie "
+    "chaque montant exactement tel qu'il est écrit ci-dessus."
 )
 
 
@@ -46,7 +49,7 @@ def lignes_disponibles(state: SimulationState) -> tuple[LigneCalcul, ...]:
 
 
 def _formater_ligne(ligne: LigneCalcul) -> str:
-    return f"- {ligne.libelle} : {ligne.montant} € ({ligne.article})"
+    return f"- {ligne.libelle} : {euros(ligne.montant)} € ({article_lisible(ligne.article)})"
 
 
 def _formater_faits(lignes: Sequence[LigneCalcul]) -> str:

@@ -148,8 +148,15 @@ _GABARITS_FAIT: dict[str, str] = {
         "le bien {bien} est démembré, {defunt} nu-propriétaire, sans âge renseigné pour "
         "l'usufruitier"
     ),
-    "aucune_donation": "aucune donation antérieure n'est déclarée pour {defunt}",
-    "aucun_contrat_assurance_vie": "aucun contrat d'assurance-vie n'est déclaré pour {defunt}",
+    # « consentie par » / « souscrit par » et non « pour » : avec « pour {defunt} », le LLM a lu le
+    # défunt comme *bénéficiaire* de la donation (« aucune donation consentie à Paul ? »).
+    "aucune_donation": (
+        "{defunt}, la personne décédée, n'a déclaré aucune donation consentie par elle de son "
+        "vivant"
+    ),
+    "aucun_contrat_assurance_vie": (
+        "aucun contrat d'assurance-vie souscrit par {defunt}, la personne décédée, n'est déclaré"
+    ),
     "souche_sans_descendance": (
         "{auteur} est déclaré décédé sans aucun enfant renseigné : cette souche ne recueille donc "
         "aucune part par représentation"
