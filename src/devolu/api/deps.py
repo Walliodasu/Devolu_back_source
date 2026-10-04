@@ -10,6 +10,7 @@ from functools import lru_cache
 
 from langgraph.graph.state import CompiledStateGraph
 from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from devolu.adapters.llm.router import LiteLLMRouter
 from devolu.adapters.memory.snapshot import ReferentielSnapshot
@@ -45,7 +46,7 @@ def get_graphe() -> CompiledStateGraph[SimulationState, None, SimulationState, S
     `adapters.redis.checkpoints`) — jamais reconstruit par requête, comme `get_referentiel`."""
     try:
         checkpointer = construire_checkpointer(get_settings())
-    except RedisConnectionError as exc:
+    except (RedisConnectionError, RedisTimeoutError) as exc:
         # Cause connue, explication utile : un 503 que le front affiche tel quel, jamais un 500
         # générique (`lru_cache` ne mémorise pas une exception : le prochain appel réessaie).
         raise ServiceIndisponible(
