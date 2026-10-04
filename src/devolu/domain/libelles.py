@@ -18,6 +18,8 @@ def euros(montant: Decimal) -> str:
     """« 8 072 », « 403,60 », « 87 500,125 » : écriture française d'un montant pour un libellé —
     à partir du `Decimal` exact, jamais d'un `float`, et sans arrondir ce que la valeur ne dit
     pas. Des centimes s'écrivent toujours sur deux chiffres (« 403,60 » et non « 403,6 »)."""
+    if montant == 0:
+        montant = abs(montant)  # jamais « -0 » (Decimal('-0') existe)
     entier, _, decimales = format(montant.normalize(), "f").partition(".")
     decimales = decimales.ljust(2, "0") if decimales else ""
     signe = "-" if entier.startswith("-") else ""

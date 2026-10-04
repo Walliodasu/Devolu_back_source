@@ -7,6 +7,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from devolu.agents.nodes.citator import citer
 from devolu.domain.trace import LigneCalcul
 
@@ -57,54 +59,66 @@ def test_seule_la_phrase_fautive_est_supprimee_les_autres_survivent() -> None:
     assert "12345.00" not in resultat
 
 
-# Espace fine insécable, séparateur de milliers des libellés (`domain.libelles`).
-_FINE = chr(0x202F)
+# --- Sur la trace réelle du cas 01 (Paul, Claire, Alice, Bruno) ------------------------------
 
-_LIGNE_PART = LigneCalcul(
-    libelle="Part brute de alice",
-    montant=Decimal("250000"),
-    operation="constat",
-    article="C. civ. art. 734",
-    article_version=date(2026, 9, 15),
-    detail=f"500{_FINE}000 € x 1/2",
+
+def _trace_cas_01() -> tuple[list[LigneCalcul], list[Decimal]]:
+    from devolu.adapters.memory.snapshot import ReferentielSnapshot
+    from devolu.domain.resolvers.r1_devolution import resoudre_devolution
+    from devolu.domain.resolvers.r2_liquidation import liquider
+    from devolu.domain.resolvers.r3_fiscalite import calculer_droits
+    from tests.helpers_golden import charger_cas, construire_family_graph
+
+    entree = charger_cas("01-socle").entree
+    graphe = construire_family_graph(entree)
+    ref = ReferentielSnapshot()
+    (variante,) = resoudre_devolution(
+        graphe, entree.defunt, entree.as_of, "quart_pp", ref
+    ).variantes
+    liquidation = liquider(graphe, entree.defunt, variante, entree.as_of, ref)
+    fiscalite = calculer_droits(graphe, entree.defunt, entree.as_of, ref, variante, liquidation)
+    lignes = [*liquidation.lignes, *fiscalite.lignes]
+    for droits in fiscalite.par_heritier:
+        lignes.extend(droits.lignes)
+    synthese = [fiscalite.total, *(d.droits_dus for d in fiscalite.par_heritier)]
+    return lignes, synthese
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Claire est exonérée de droits (CGI art. 796-0 bis).",
+        "Claire reçoit 1/4 de la succession, soit 125 000 € (C. civ. art. 757).",
+        "Alice et Bruno reçoivent chacun 3/8 de la succession.",
+        "Selon le C. civ. art. 734, Alice reçoit 187 500 €.",
+        "Au-delà de 15 932 €, la part est taxée à 20 %.",
+        "Alice doit 15 694,35 € de droits.",
+        "Le total des droits s'élève à 31 388,70 euros.",
+    ],
 )
-_LIGNE_TRANCHE = LigneCalcul(
-    libelle=f"Tranche de 15{_FINE}932 à 552{_FINE}324 € à 20 %",
-    montant=Decimal("6813.60"),
-    operation="tranche",
-    article="CGI art. 777",
-    article_version=date(2026, 9, 15),
-    detail=f"34{_FINE}068 € taxés à 20 %",
+def test_phrase_sourcee_conservee(phrase: str) -> None:
+    lignes, synthese = _trace_cas_01()
+    assert citer(phrase, lignes, synthese) == phrase
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Bruno paie 734 € de frais.",  # un numéro d'article présenté comme des euros
+        "Les droits atteignent 2 000 000 €.",  # ni montant du moteur, ni euros de la trace
+        "L'abattement est de 10 €.",
+        "Le taux applicable est de 3 %.",  # aucun taux de 3 % dans la trace
+        "Alice doit 3.000.000 € de droits.",  # groupement par points lu en entier
+        "Claire paie 7 960 €.",  # ancien artefact de fusion « 796-0 » → 7960
+        "La part est taxée à 45 %.",
+    ],
 )
-
-
-def test_un_numero_d_article_cite_ne_fait_pas_supprimer_la_phrase() -> None:
-    """Régression : « art. 734 » était lu comme un montant inconnu, et la phrase disparaissait —
-    presque tout le rapport avec elle, puisque chaque phrase sourcée cite son article."""
-    brouillon = "Alice reçoit une part brute de 250 000 € (C. civ. art. 734)."
-
-    assert citer(brouillon, [_LIGNE_PART]) == brouillon
-
-
-def test_les_abreviations_d_une_citation_ne_coupent_pas_la_phrase() -> None:
-    brouillon = "Selon le C. civ. art. 734, Alice reçoit 250 000 €. Fin."
-
-    assert citer(brouillon, [_LIGNE_PART]) == brouillon
-
-
-def test_un_taux_ou_une_borne_de_tranche_ecrits_dans_la_trace_sont_sources() -> None:
-    brouillon = "Au-delà de 15 932 €, la part est taxée à 20 %, soit 6 813,60 €."
-
-    assert citer(brouillon, [_LIGNE_TRANCHE]) == brouillon
-
-
-def test_un_nombre_absent_de_toute_la_trace_reste_supprime() -> None:
-    brouillon = "La part est taxée à 45 %. Alice reçoit 250 000 €."
-
-    assert citer(brouillon, [_LIGNE_PART, _LIGNE_TRANCHE]) == "Alice reçoit 250 000 €."
+def test_nombre_non_source_supprime(phrase: str) -> None:
+    lignes, synthese = _trace_cas_01()
+    assert citer(phrase, lignes, synthese) == ""
 
 
 def test_les_paragraphes_sont_conserves() -> None:
-    brouillon = "Synthèse sans chiffre.\n\nAlice reçoit 250 000 €."
-
-    assert citer(brouillon, [_LIGNE_PART]) == brouillon
+    lignes, synthese = _trace_cas_01()
+    brouillon = "Synthèse sans chiffre.\n\nAlice reçoit 187 500 €."
+    assert citer(brouillon, lignes, synthese) == brouillon

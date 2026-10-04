@@ -14,6 +14,7 @@ champ saisi librement par l'utilisateur.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import Decimal
 
 from devolu.agents.state import SimulationState, fiscalite_de, liquidation_de
 from devolu.domain.libelles import article_lisible, euros
@@ -52,14 +53,32 @@ def _formater_ligne(ligne: LigneCalcul) -> str:
     return f"- {ligne.libelle} : {euros(ligne.montant)} € ({article_lisible(ligne.article)})"
 
 
-def _formater_faits(lignes: Sequence[LigneCalcul]) -> str:
+def montants_de_synthese(state: SimulationState) -> tuple[tuple[str, Decimal], ...]:
+    """Les résultats que la trace ne porte sur aucune ligne propre — part taxable et droits dus de
+    chaque bénéficiaire, total — mais que le rapport doit pouvoir citer : sans eux, la phrase la
+    plus utile (« Alice doit 15 694,35 € ») était toujours supprimée par le citateur, et le LLM
+    n'avait que des bornes de tranche à citer. Valeurs du moteur, jamais recalculées ici."""
+    fiscalite = fiscalite_de(state)
+    if fiscalite is None:
+        return ()
+    faits: list[tuple[str, Decimal]] = []
+    for droits in fiscalite.par_heritier:
+        faits.append((f"Part taxable de {droits.heritier_ref}", droits.part_taxable))
+        faits.append((f"Droits dus par {droits.heritier_ref}", droits.droits_dus))
+    faits.append(("Total des droits de succession", fiscalite.total))
+    return tuple(faits)
+
+
+def _formater_faits(lignes: Sequence[LigneCalcul], synthese: Sequence[tuple[str, Decimal]]) -> str:
     if not lignes:
         return "aucun montant n'a pu être calculé pour ce cas."
-    return "\n".join(_formater_ligne(ligne) for ligne in lignes)
+    detail = [_formater_ligne(ligne) for ligne in lignes]
+    resultats = [f"- {libelle} : {euros(montant)} €" for libelle, montant in synthese]
+    return "\n".join([*detail, "", "Résultats :", *resultats])
 
 
 def redactor(state: SimulationState, llm: LLMRouter) -> SimulationState:
     lignes = lignes_disponibles(state)
-    prompt = _GABARIT_REDACTION.format(faits=_formater_faits(lignes))
+    prompt = _GABARIT_REDACTION.format(faits=_formater_faits(lignes, montants_de_synthese(state)))
     brouillon = llm.completion(alias="strong", prompt=prompt)
     return {**state, "brouillon": brouillon}

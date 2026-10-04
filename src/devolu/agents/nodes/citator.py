@@ -1,82 +1,138 @@
 """Le citateur — déterministe (décision D8) : **tout nombre présent dans le texte rédigé doit
-apparaître dans les `LigneCalcul`** — comme montant, ou dans leur texte (article, libellé, détail,
-date de version) — sinon la phrase qui le porte est supprimée. Le LLM n'intervient
-plus à ce stade : vérifier qu'une affirmation est sourcée est un contrôle, jamais une reformulation.
+apparaître dans la trace du calcul**, sinon la phrase qui le porte est supprimée. Le LLM
+n'intervient plus à ce stade : vérifier qu'une affirmation est sourcée est un contrôle, jamais une
+reformulation.
+
+Un nombre est comparé **selon son unité** :
+- suivi de « € » (ou « euro(s) ») : il doit égaler un montant du moteur (`LigneCalcul.montant`, ou
+  un résultat de `redactor.montants_de_synthese`), ou un montant écrit en euros dans le texte d'une
+  ligne (borne de tranche « 8 072 € », base « 500 000 € ») ;
+- suivi de « % » : il doit être un taux écrit dans la trace (« 20 % ») ;
+- sans unité : un montant, ou n'importe quel nombre écrit dans la trace — numéro d'article
+  (« 734 », « 796-0 bis »), fraction (« 1/4 »), âge.
+Les nombres de la trace sont extraits champ par champ (article, libellé, détail), découpés sur
+« - » et « / » : concaténer les champs fusionnait des chiffres voisins (« CGI-796-0-bis » lu 7960,
+« 1/4 » suivi de la date lu 420260915) — trouvé en vérification indépendante.
+
+Risque résiduel assumé : un montant inventé égal à un montant en euros écrit dans la trace (une
+borne de tranche, typiquement) passerait. C'est le prix de pouvoir citer le barème ; un montant
+sans rapport avec la trace, un numéro d'article présenté comme des euros (« 734 € ») ou un taux
+inventé restent supprimés.
 
 Écart assumé vs le CDC (voir `.claude/TODO.md`, P6) : la vérification porte sur la correspondance
 numérique phrase par phrase, pas sur un pointage explicite vers un nœud `Citation` du sous-graphe
 de preuve (UC-04) — ce second niveau appartient à l'explorateur public (`L6 compléments`, hors
-périmètre P6, voir §0 ter). Le taux d'affirmations non sourcées reste néanmoins nul par
-construction sur le critère implémenté : aucun montant du texte final n'est absent des lignes de
-calcul, jamais mesuré après coup.
+périmètre P6, voir §0 ter).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 
-from devolu.agents.nodes.redactor import lignes_disponibles
+from devolu.agents.nodes.redactor import lignes_disponibles, montants_de_synthese
 from devolu.agents.state import SimulationState
 from devolu.domain.trace import LigneCalcul
 
 MAX_ITERATIONS = 2
 
 _TOLERANCE = Decimal("0.01")
-_ESPACE_INSECABLE_FINE = chr(0x202F)
-_PATTERN_NOMBRE = re.compile(r"\d[\d\s" + _ESPACE_INSECABLE_FINE + r"]*(?:[.,]\d+)?")
+_ESPACES_INTERNES = " " + chr(0xA0) + chr(0x202F)
+
+Unite = Literal["€", "%"] | None
+
+# Un nombre et son unité éventuelle. Première branche : un groupement par points (« 3.000.000 »),
+# lu en entier — sans elle, « 3.000.000 € » se lisait 3 et 0, deux nombres connus. Seconde branche :
+# chiffres groupés par espaces (ordinaire, insécable, fine), décimale à la virgule ou au point.
+_PATTERN_NOMBRE = re.compile(
+    r"(?P<nombre>\d{1,3}(?:\.\d{3})+(?![\d.,])|\d[\d" + _ESPACES_INTERNES + r"]*(?:[.,]\d+)?)"
+    r"\s*(?P<unite>€|euros?\b|%)?"
+)
 # Fin de phrase : un point, sauf derrière les abréviations des citations (« C. civ. art. 757 »,
-# « al. 2 ») — la version précédente coupait là, et le fragment « art. 734) » était ensuite
-# supprimé faute de montant égal à 734 : presque toute phrase sourcée disparaissait du rapport.
+# « al. 2 ») — coupée là, la phrase perdait son numéro d'article dans un fragment à part.
 _PATTERN_PHRASE = re.compile(r"(?<!\bC\.)(?<!\bciv\.)(?<!\bart\.)(?<!\bal\.)(?<=[.!?])\s+")
 
 
-def _extraire_nombres(texte: str) -> list[Decimal]:
-    nombres: list[Decimal] = []
+def _extraire_nombres(texte: str) -> list[tuple[Decimal, Unite]]:
+    nombres: list[tuple[Decimal, Unite]] = []
     for correspondance in _PATTERN_NOMBRE.finditer(texte):
-        brut = correspondance.group(0).replace(" ", "").replace(_ESPACE_INSECABLE_FINE, "")
-        brut = brut.replace(",", ".")
+        brut = correspondance.group("nombre").strip()
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", brut):
+            brut = brut.replace(".", "")
+        for espace in _ESPACES_INTERNES:
+            brut = brut.replace(espace, "")
+        unite_brute = correspondance.group("unite")
+        unite: Unite = None
+        if unite_brute == "%":
+            unite = "%"
+        elif unite_brute is not None:
+            unite = "€"
         try:
-            nombres.append(Decimal(brut))
+            nombres.append((Decimal(brut.replace(",", ".")), unite))
         except InvalidOperation:
             continue
     return nombres
+
+
+@dataclass
+class _Connus:
+    montants: list[Decimal] = field(default_factory=list)
+    euros_ecrits: list[Decimal] = field(default_factory=list)
+    taux_ecrits: list[Decimal] = field(default_factory=list)
+    nombres_ecrits: list[Decimal] = field(default_factory=list)
+
+    def source(self, nombre: Decimal, unite: Unite) -> bool:
+        if unite == "€":
+            candidats: Iterable[Decimal] = (*self.montants, *self.euros_ecrits)
+        elif unite == "%":
+            candidats = self.taux_ecrits
+        else:
+            candidats = (*self.montants, *self.nombres_ecrits)
+        return any(abs(nombre - connu) < _TOLERANCE for connu in candidats)
+
+
+def _nombres_connus(
+    lignes: Sequence[LigneCalcul], montants_supplementaires: Sequence[Decimal]
+) -> _Connus:
+    connus = _Connus(montants=[ligne.montant for ligne in lignes] + list(montants_supplementaires))
+    for ligne in lignes:
+        for champ in (ligne.article, ligne.libelle, ligne.detail):
+            for morceau in re.split(r"[-/]", champ):
+                for nombre, unite in _extraire_nombres(morceau):
+                    connus.nombres_ecrits.append(nombre)
+                    if unite == "€":
+                        connus.euros_ecrits.append(nombre)
+                    elif unite == "%":
+                        connus.taux_ecrits.append(nombre)
+    return connus
 
 
 def _decouper_phrases(texte: str) -> list[str]:
     return [phrase for phrase in _PATTERN_PHRASE.split(texte.strip()) if phrase]
 
 
-def _sourcee(nombre: Decimal, nombres_connus: Sequence[Decimal]) -> bool:
-    return any(abs(nombre - connu) < _TOLERANCE for connu in nombres_connus)
+def citer(
+    brouillon: str,
+    lignes: Sequence[LigneCalcul],
+    montants_supplementaires: Sequence[Decimal] = (),
+) -> str:
+    """Ne conserve que les phrases dont **tous** les nombres sont sourcés (voir la docstring du
+    module) — une phrase sans aucun chiffre n'affirme rien à vérifier et est toujours conservée.
+    Les paragraphes du brouillon sont conservés : le filtrage se fait paragraphe par paragraphe."""
+    return _filtrer(brouillon, lignes, montants_supplementaires)[0]
 
 
-def _nombres_connus(lignes: Sequence[LigneCalcul]) -> list[Decimal]:
-    """Les montants, plus chaque nombre écrit dans le texte des lignes : numéro d'article (« 734 »),
-    borne ou taux de tranche (« 15 932 », « 20 % »), âge, fraction, date de version. Un nombre cité
-    tel que la trace l'écrit est sourcé ; un nombre absent de toute la trace ne l'est pas."""
-    connus = [ligne.montant for ligne in lignes]
-    for ligne in lignes:
-        texte = (
-            f"{ligne.article} {ligne.libelle} {ligne.detail} {ligne.article_version.isoformat()}"
-        )
-        connus.extend(_extraire_nombres(texte.replace("-", " ")))
-    return connus
-
-
-def citer(brouillon: str, lignes: Sequence[LigneCalcul]) -> str:
-    """Ne conserve que les phrases dont **tous** les nombres figurent dans la trace du calcul (voir
-    `_nombres_connus`) — une phrase sans aucun chiffre n'affirme rien à vérifier et est toujours
-    conservée (ex. une phrase de transition ou d'avertissement légal). Les paragraphes du brouillon
-    sont conservés : le filtrage se fait paragraphe par paragraphe."""
-    return _filtrer(brouillon, lignes)[0]
-
-
-def _filtrer(brouillon: str, lignes: Sequence[LigneCalcul]) -> tuple[str, bool]:
+def _filtrer(
+    brouillon: str,
+    lignes: Sequence[LigneCalcul],
+    montants_supplementaires: Sequence[Decimal],
+) -> tuple[str, bool]:
     """Le texte retenu, et si au moins une phrase a été supprimée — distinct d'une simple
     différence de texte, que la normalisation des espaces suffirait à produire."""
-    connus = _nombres_connus(lignes)
+    connus = _nombres_connus(lignes, montants_supplementaires)
     supprimee = False
     paragraphes: list[str] = []
     for paragraphe in re.split(r"\n\s*\n", brouillon.strip()):
@@ -84,7 +140,7 @@ def _filtrer(brouillon: str, lignes: Sequence[LigneCalcul]) -> tuple[str, bool]:
         phrases_retenues = [
             phrase
             for phrase in phrases
-            if all(_sourcee(nombre, connus) for nombre in _extraire_nombres(phrase))
+            if all(connus.source(nombre, unite) for nombre, unite in _extraire_nombres(phrase))
         ]
         supprimee = supprimee or len(phrases_retenues) < len(phrases)
         if phrases_retenues:
@@ -95,7 +151,8 @@ def _filtrer(brouillon: str, lignes: Sequence[LigneCalcul]) -> tuple[str, bool]:
 def citator(state: SimulationState) -> SimulationState:
     brouillon = state.get("brouillon") or ""
     lignes = lignes_disponibles(state)
-    texte_verifie, supprimee = _filtrer(brouillon, lignes)
+    synthese = [montant for _, montant in montants_de_synthese(state)]
+    texte_verifie, supprimee = _filtrer(brouillon, lignes, synthese)
     iterations = state.get("iterations_citator", 0)
 
     if supprimee and iterations < MAX_ITERATIONS:

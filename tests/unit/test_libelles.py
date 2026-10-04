@@ -21,6 +21,7 @@ _FINE = chr(0x202F)
         (Decimal("31388.70"), f"31{_FINE}388,70"),
         (Decimal("87500.125"), f"87{_FINE}500,125"),
         (Decimal("-1594"), f"-1{_FINE}594"),
+        (Decimal("-0"), "0"),
     ],
 )
 def test_euros(montant: Decimal, attendu: str) -> None:
