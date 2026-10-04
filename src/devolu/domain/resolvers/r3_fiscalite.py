@@ -180,10 +180,10 @@ def _calculer_droits_transmission(
     Aucun arrondi ici (décision D10 : un seul point d'arrondi, sur les droits dus) — 100 000 € x 1/3
     garde sa valeur exacte.
 
-    Le rappel fiscal ne porte que sur les donations reçues par le bénéficiaire lui-même, jamais sur
-    celles reçues par l'enfant qu'il représente : « l'article 784 du CGI n'impose le rappel des
-    donations antérieures qu'aux donataires, héritiers ou légataires du défunt. Aucun texte n'étend
-    ce rappel aux représentants » (Cass. com., 8 juill. 2026, n° 25-13.219, FS-B).
+    Le rappel fiscal ci-dessous ne porte que sur les donations reçues par le bénéficiaire lui-même.
+    Les configurations où la représentation croise une donation antérieure ne sont **pas**
+    calculées : `_verifier_representation_calculable` les signale avant d'arriver ici, parce que
+    le droit y est incertain — voir sa docstring.
     """
     exoneration = ref.exoneration(lien_parente, as_of)
     if exoneration is not None:
@@ -582,6 +582,122 @@ def _verifier_pas_de_canal_partage(
             )
 
 
+def _representes_de(graphe: FamilyGraph, representant: Ref, souche: Ref) -> set[Ref]:
+    """Les personnes que `representant` représente : l'auteur de la souche et, sur plusieurs
+    générations, chaque ascendant prédécédé intercalé (cas 04 : Nina représente Tom, qui
+    représente Bruno). Parcours borné par `vus` : un graphe incohérent ne boucle jamais."""
+    representes: set[Ref] = set()
+    a_visiter = list(graphe.parents_de.get(representant, ()))
+    vus: set[Ref] = set()
+    while a_visiter:
+        parent = a_visiter.pop()
+        if parent in vus:
+            continue
+        vus.add(parent)
+        personne = graphe.personnes.get(parent)
+        if personne is None or personne.vivant:
+            continue
+        representes.add(parent)
+        if parent != souche:
+            a_visiter.extend(graphe.parents_de.get(parent, ()))
+    return representes
+
+
+def _verifier_representation_calculable(
+    graphe: FamilyGraph,
+    defunt: Ref,
+    variante: DevolutionVariante,
+    as_of: date,
+    ref: ReferentielReader,
+) -> None:
+    """Signale — sans les calculer — les configurations de représentation où le droit est
+    incertain ou non implémenté (CLAUDE.md : « une configuration non couverte est signalée, jamais
+    approximée »). Toutes ont été relevées par la vérification indépendante de la division de
+    l'abattement (CGI art. 779, I, al. 2).
+
+    1. **Donation du défunt à un représenté** (moins de quinze ans). La doctrine administrative en
+       tient compte contre les représentants : « Lorsqu'un bénéficiaire est appelé à une
+       succession par l'effet de la représentation, il convient de tenir compte, pour déterminer
+       le montant de l'abattement restant disponible, des abattements dont son auteur a pu
+       bénéficier antérieurement en raison de transmissions provenant du même disposant. »
+       (BOI-ENR-DMTG-10-50-50, 11/07/2023, § 110 — vérifié sur la page publiée). En sens
+       contraire, Cass. com., 8 juillet 2026 (ECLI:FR:CCASS:2026:CO00379, FS-B) juge que les
+       donations consenties à un héritier **renonçant** ne sont pas opposables à ses
+       représentants pour le barème, l'art. 784 ne visant que les donataires, héritiers ou
+       légataires eux-mêmes. L'arrêt ne tranche ni le prédécès — seul cas que ce moteur
+       modélise — ni l'abattement. L'écart entre les deux lectures atteint 20 000 € de droits sur
+       un exemple simple : trancher en silence serait approximer.
+    2. **Donation du défunt à un représentant lui-même** (moins de quinze ans). Le petit-enfant
+       donataire a bénéficié à l'époque de l'abattement propre aux petits-enfants (art. 790 B),
+       pas de celui de l'art. 779, I : l'imputation de cette donation sur sa fraction
+       d'abattement de représentant n'est pas établie.
+    3. **Fraction d'abattement inférieure au plancher de l'art. 788, IV** (1 594 €), possible avec
+       un grand nombre de représentants : l'application de ce plancher en ligne directe, par
+       représentation d'un prédécédé, n'est pas établie non plus.
+
+    Un représentant sans souche renseignée est enfin une incohérence de R1 : jamais laissée
+    passer vers un abattement entier par défaut."""
+    representants = [h for h in variante.heritiers if h.represente]
+    if not representants:
+        return
+
+    for heritier in representants:
+        if heritier.souche is None:
+            raise ConfigurationNonGeree(
+                f"{heritier.ref!r} vient par représentation sans souche identifiée : impossible "
+                "de déterminer la part d'abattement qui lui revient (CGI art. 779, I, al. 2)."
+            )
+
+    donations_rappelables = [
+        d for d in graphe.donations if d.consentie_par == defunt and _rappelable(d.date, as_of)
+    ]
+    if donations_rappelables:
+        for heritier in representants:
+            assert heritier.souche is not None  # garanti par la boucle ci-dessus
+            representes = _representes_de(graphe, heritier.ref, heritier.souche)
+            for donation in donations_rappelables:
+                if donation.consentie_a in representes:
+                    raise ConfigurationNonGeree(
+                        f"donation du {donation.date.isoformat()} consentie à "
+                        f"{donation.consentie_a!r}, représenté(e) par {heritier.ref!r} : "
+                        "son effet sur l'abattement des représentants est incertain (BOFiP "
+                        "BOI-ENR-DMTG-10-50-50 § 110, contra Cass. com. 8 juillet 2026 "
+                        "ECLI:FR:CCASS:2026:CO00379, pour un renonçant) — non calculé plutôt "
+                        "qu'approximé."
+                    )
+                if donation.consentie_a == heritier.ref:
+                    raise ConfigurationNonGeree(
+                        f"donation du {donation.date.isoformat()} consentie à "
+                        f"{heritier.ref!r}, qui vient par représentation : son imputation sur la "
+                        "fraction d'abattement de représentant (CGI art. 779, I, al. 2), alors "
+                        "qu'elle a relevé de l'art. 790 B, n'est pas établie — non calculé."
+                    )
+
+    plancher = ref.abattement("autre", as_of)
+    if plancher is None:
+        return
+    quote_part_par_souche: dict[Ref, Fraction] = {}
+    for heritier in representants:
+        assert heritier.souche is not None
+        quote_part_par_souche[heritier.souche] = (
+            quote_part_par_souche.get(heritier.souche, Fraction(0)) + heritier.quote_part
+        )
+    for heritier in representants:
+        assert heritier.souche is not None
+        abattement = ref.abattement(heritier.lien_parente, as_of)
+        if abattement is None:
+            continue
+        fraction = heritier.quote_part / quote_part_par_souche[heritier.souche]
+        part = abattement.montant * Decimal(fraction.numerator) / Decimal(fraction.denominator)
+        if part < plancher.montant:
+            raise ConfigurationNonGeree(
+                f"la part d'abattement de {heritier.ref!r} ({part} €, soit {fraction} de "
+                f"l'abattement de la souche) est inférieure au plancher de l'art. 788, IV "
+                f"({plancher.montant} €) : l'application de ce plancher à un représentant en "
+                "ligne directe n'est pas établie — non calculé."
+            )
+
+
 def calculer_droits(
     graphe: FamilyGraph,
     defunt: Ref,
@@ -599,6 +715,7 @@ def calculer_droits(
     beneficiaires_par_canal: dict[str, list[tuple[Ref, str]]] = {}
 
     if variante is not None and liquidation is not None:
+        _verifier_representation_calculable(graphe, defunt, variante, as_of, ref)
         # CGI art. 779, I, al. 2 : un seul abattement par enfant représenté, divisé entre ses
         # représentants « d'après les règles de la dévolution légale ». Cette répartition, R1 l'a
         # déjà calculée : c'est la part de chaque représentant *au sein* de sa souche — sa
