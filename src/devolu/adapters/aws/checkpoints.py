@@ -45,8 +45,8 @@ class _DynamoDBSaverExpirant(DynamoDBSaver):  # type: ignore[misc]  # paquet non
 
 
 def construire_checkpointer_dynamodb(settings: Settings) -> DynamoDBSaver:
-    """Construit le checkpointer. Aucun appel réseau ici : la table est créée par CloudFormation
-    (`infra/backend.yaml`), jamais par l'application, qui n'en a pas le droit."""
+    """Construit le checkpointer. Aucun appel réseau ici : la table est créée par Terraform
+    (dépôt `Devolu_infra`), jamais par l'application, qui n'en a pas le droit."""
     if settings.dynamodb_table is None:
         raise ValueError("DEVOLU_DYNAMODB_TABLE est requis avec DEVOLU_CHECKPOINT_BACKEND=dynamodb")
     return _DynamoDBSaverExpirant(

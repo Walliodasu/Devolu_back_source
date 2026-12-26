@@ -56,8 +56,9 @@ Commandes courantes : `uv sync` (installe), `poe check` (lint + typecheck + test
 
 ## Infrastructure
 
-**Production : AWS** (ADR-016, `docs/deploiement-aws.md`). Seul un push sur `prod` déploie. Tout
-service AWS se décrit dans `infra/*.yaml`, jamais à la main dans la console ; rien qui se facture au
+**Production : AWS** (ADR-016, ADR-017, `docs/deploiement-aws.md`). Seul un push sur `prod`
+déploie, et il ne livre que du code. Tout service AWS se décrit en Terraform dans le dépôt
+`Devolu_infra`, jamais à la main dans la console ; rien qui se facture au
 repos ; un droit IAM plutôt qu'un secret chaque fois que c'est possible. `boto3` ne s'importe que
 dans `adapters/aws/`.
 

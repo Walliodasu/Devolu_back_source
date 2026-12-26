@@ -64,8 +64,7 @@ src/devolu/
   api/          FastAPI, erreurs RFC 9457
 referentiel/    le droit applicable, en YAML versionné — source de vérité (ADR-003)
 eval/           jeu de référence et comparaison contre un LLM seul et un RAG vectoriel
-docs/adr/       16 décisions d'architecture, une page chacune
-infra/          la production AWS, en CloudFormation
+docs/adr/       17 décisions d'architecture, une page chacune
 ```
 
 Le calcul tourne sur un snapshot en mémoire du référentiel ; Neo4j en est une projection
@@ -76,6 +75,7 @@ reconstructible (`poe load-referentiel`), contrôlée équivalente par des tests
 Un push sur la branche `prod` rejoue la CI puis déploie, sans clé AWS stockée chez GitHub. Le
 backend tourne dans Lambda, le front dans S3 et CloudFront, le modèle de langage dans Bedrock,
 l'état des conversations dans DynamoDB. Rien n'est allumé quand personne n'utilise le site.
+Ces services sont décrits en Terraform dans un dépôt dédié (ADR-017).
 Guide complet, écrit pour quelqu'un qui débute sur AWS : [docs/deploiement-aws.md](docs/deploiement-aws.md).
 
 ## Développement : 0 €

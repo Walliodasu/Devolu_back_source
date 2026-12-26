@@ -2,7 +2,8 @@
 
 Ce document explique où vit chaque partie du projet sur AWS, comment faire la première mise en
 ligne, et comment la suite se déploie toute seule. Il suppose que vous débutez sur AWS. Les raisons
-des choix sont dans [ADR-016](adr/ADR-016-deploiement-aws-sans-serveur.md).
+des choix sont dans [ADR-016](adr/ADR-016-deploiement-aws-sans-serveur.md) et
+[ADR-017](adr/ADR-017-infrastructure-terraform-depot-dedie.md).
 
 ## Vue d'ensemble
 
@@ -19,7 +20,8 @@ des choix sont dans [ADR-016](adr/ADR-016-deploiement-aws-sans-serveur.md).
                               DynamoDB        Bedrock
                          (conversations, 2 h) (Nova)  
 
-  GitHub, push sur prod ──▶ GitHub Actions ──▶ ECR (images) ──▶ CloudFormation
+  Livrer du code      push sur prod ──▶ GitHub Actions ──▶ ECR puis Lambda (back), S3 (front)
+  Changer un service  dépôt Devolu_infra ──▶ GitHub Actions ──▶ Terraform
 ```
 
 ## Qui fait quoi
@@ -35,25 +37,24 @@ des choix sont dans [ADR-016](adr/ADR-016-deploiement-aws-sans-serveur.md).
 | Droits | **IAM** | IAM | Dit qui peut faire quoi. Remplace la plupart des secrets. |
 | Secrets | **Secrets Manager** | Secret Manager | Prêt à servir, vide pour l'instant (voir plus bas). |
 | Journaux | **CloudWatch Logs** | Cloud Logging | Sortie du backend, gardée 14 jours. Aucune valeur de cas n'y figure. |
-| Description de tout cela | **CloudFormation** | Infrastructure Manager | Crée et met à jour les services d'après les fichiers `infra/*.yaml`. |
+| Mémoire de Terraform | **S3** | Cloud Storage | Un second bucket, privé, garde ce que Terraform sait des services créés. |
 
 ### Pourquoi le front n'est pas un conteneur
 
 Une fois compilée, l'application Angular n'est plus qu'un dossier de fichiers : c'est le navigateur
 qui l'exécute. Un conteneur ne ferait que les distribuer, plus lentement et plus cher que CloudFront.
-Le front reste indépendant : son dépôt, sa pile, son déploiement.
+Le front reste indépendant : son dépôt, son déploiement.
 
-### Trois piles CloudFormation
+### Trois dépôts
 
-Une « pile » est un groupe de services créés, modifiés et supprimés ensemble.
-
-| Pile | Gabarit | Déployée par |
+| Dépôt | Décide de | Appliqué par |
 |---|---|---|
-| `devolu-socle` | `infra/bootstrap.yaml` | Vous, une seule fois : identités, droits, registre d'images |
-| `devolu-back` | `infra/backend.yaml` | La CI du dépôt back |
-| `devolu-front` | `infra/front.yaml` (dépôt front) | La CI du dépôt front |
+| `Devolu_back_source` | Le code du backend | Un push sur `prod` |
+| `Devolu_front_source` | Le code du site | Un push sur `prod` |
+| `Devolu_infra` (privé) | Les services, leurs réglages et les droits, en Terraform | Un lancement manuel, après lecture du plan |
 
-Le socle est séparé pour une raison de sécurité : la CI ne peut pas modifier ses propres droits.
+Les deux premiers ne peuvent que livrer du code : ils n'ont le droit ni de créer ni de supprimer un
+service.
 
 ### Où sont les secrets
 
@@ -64,12 +65,12 @@ rôle pour une heure. Il n'y a donc aucune clé à voler ni à renouveler.
 
 Le jour où un vrai secret apparaît (le mot de passe d'un Neo4j hébergé, par exemple) :
 
-1. relancer la commande de l'étape 3 ci-dessous en ajoutant `--parameter-overrides AvecSecret=oui`
-   (environ 0,40 $ par mois) ;
+1. dans `Devolu_infra`, passer `avec_secret` à `true` et appliquer le socle (environ 0,40 $ par
+   mois) ;
 2. dans la console Secrets Manager, ouvrir `devolu/backend` et y mettre un objet JSON dont les clés
    sont des champs de `src/devolu/settings.py`, par exemple `{"neo4j_password": "…"}` ;
-3. dans `.github/workflows/deploy.yml`, écrire `"IdentifiantSecret=devolu/backend"`, puis pousser
-   sur `prod`.
+3. dans `Devolu_infra`, donner à `identifiant_secret` la valeur `devolu/backend`, puis appliquer les
+   services.
 
 ## Première mise en ligne
 
@@ -89,40 +90,29 @@ catalogue → envoyer « bonjour ». Il doit répondre.
 **Et Claude ?** À la première mise en ligne, AWS refusait les modèles Claude récents à ce compte
 (« Erreur 403, … is not available for this account »). Ce n'est pas un problème de droits IAM : seul
 AWS peut lever ce blocage, par un ticket « Account and billing » au support. Une fois Claude Haiku 5.5
-disponible dans la console, remplacez les deux modèles de `.github/workflows/deploy.yml` par
-`bedrock/converse/eu.anthropic.claude-haiku-5-5`, puis poussez sur `prod`.
+disponible dans la console, remplacez les deux modèles de `services/variables.tf` (dépôt
+`Devolu_infra`) par `bedrock/converse/eu.anthropic.claude-haiku-5-5`, puis appliquez.
 
-### 3. Créer le socle
+### 3. Créer les services
 
-Ouvrir **CloudShell** (l'icône de terminal en haut de la console, région Stockholm) :
-
-```bash
-git clone https://github.com/Walliodasu/Devolu_back_source.git
-cd Devolu_back_source
-aws cloudformation deploy \
-  --stack-name devolu-socle \
-  --template-file infra/bootstrap.yaml \
-  --capabilities CAPABILITY_NAMED_IAM
-aws cloudformation describe-stacks --stack-name devolu-socle \
-  --query "Stacks[0].Outputs[].[OutputKey, OutputValue]" --output table
-```
-
-`--capabilities CAPABILITY_NAMED_IAM` confirme que ce gabarit crée des droits.
+Le README de `Devolu_infra` donne la marche à suivre.
 
 ### 4. Donner les rôles à GitHub
 
-Avec les valeurs `RoleBack` et `RoleFront` affichées à l'étape précédente, depuis votre machine :
+Depuis votre machine, avec votre numéro de compte AWS :
 
 ```bash
 gh variable set AWS_REGION -R Walliodasu/Devolu_back_source -b eu-north-1
 gh variable set AWS_REGION -R Walliodasu/Devolu_front_source -b eu-north-1
-gh variable set AWS_DEPLOY_ROLE_ARN -R Walliodasu/Devolu_back_source -b "<RoleBack>"
-gh variable set AWS_DEPLOY_ROLE_ARN -R Walliodasu/Devolu_front_source -b "<RoleFront>"
+gh variable set AWS_DEPLOY_ROLE_ARN -R Walliodasu/Devolu_back_source \
+  -b "arn:aws:iam::<compte>:role/devolu-deploiement-back"
+gh variable set AWS_DEPLOY_ROLE_ARN -R Walliodasu/Devolu_front_source \
+  -b "arn:aws:iam::<compte>:role/devolu-deploiement-front"
+gh variable set SITE_BUCKET -R Walliodasu/Devolu_front_source -b "devolu-front-<compte>"
+gh variable set SITE_ADRESSE -R Walliodasu/Devolu_front_source -b "https://xxxx.cloudfront.net"
 ```
 
 ### 5. Pousser `prod`, le back d'abord
-
-Le front a besoin de l'adresse du backend : attendez que le déploiement du back soit vert.
 
 ```bash
 git push origin main:prod     # dans Devolu_back_source, puis dans Devolu_front_source
@@ -139,13 +129,13 @@ git push origin main:prod
 ```
 
 La CI rejoue tous les tests, puis construit, déploie et vérifie. Si un test échoue, rien n'est
-déployé. Si CloudFormation échoue, il remet la version précédente. Quand un changement d'API touche
+déployé. Si le nouveau backend ne répond pas, l'ancienne image est remise en service. Quand un changement d'API touche
 les deux dépôts, déployez le back d'abord.
 
 **Revenir en arrière** : `git revert <commit>` sur `main`, puis pousser `main:prod`.
 
-**Changer de modèle** : modifier `ModeleRapide` (questions) ou `ModeleRedaction` (rapport) dans
-`.github/workflows/deploy.yml`. Les droits couvrent les modèles Claude et Nova des profils `eu.`.
+**Changer de modèle, de mémoire ou une variable d'environnement** : dans `Devolu_infra`, pas ici. Les
+modèles sont `modele_rapide` (questions) et `modele_redaction` (rapport). Les droits couvrent les modèles Claude et Nova des profils `eu.`.
 
 ## Coûts
 
@@ -165,8 +155,7 @@ Ordres de grandeur pour un site de démonstration ; les tarifs officiels font fo
 | Symptôme | Cause probable | Remède |
 |---|---|---|
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | Variable `AWS_DEPLOY_ROLE_ARN` absente ou intervertie entre les deux dépôts, ou branche autre que `prod` | Revoir l'étape 4 |
-| La pile est `ROLLBACK_COMPLETE` et refuse toute mise à jour | La toute première création a échoué | Lire l'étape « Expliquer un échec » dans Actions, supprimer la pile dans la console CloudFormation, relancer |
-| `No export named devolu-api-domaine found` | Le front a été déployé avant le back | Déployer le back, relancer le front |
+| Le déploiement du back échoue, le site marche encore | La nouvelle image ne répond pas, l'ancienne a été remise | Lire l'étape « Vérifier le backend déployé » dans Actions |
 | Le site s'affiche, l'API répond 403 | Empreinte du corps absente ou droit CloudFront manquant | Vérifier l'en-tête `x-amz-content-sha256` dans le navigateur |
 | Les calculs marchent, la conversation échoue | Modèle non activé | Refaire l'étape 2, puis lire le journal ci-dessous |
 | Première réponse lente (environ 4 s) | Démarrage à froid | Normal après une période calme |
@@ -199,13 +188,5 @@ code est déjà public, elles ne révèlent rien de plus.
 
 ## Tout supprimer
 
-Dans cet ordre, car chaque pile dépend de la suivante :
-
-```bash
-aws s3 rm "s3://devolu-front-$(aws sts get-caller-identity --query Account --output text)" --recursive
-aws cloudformation delete-stack --stack-name devolu-front
-aws cloudformation wait stack-delete-complete --stack-name devolu-front
-aws cloudformation delete-stack --stack-name devolu-back
-aws cloudformation wait stack-delete-complete --stack-name devolu-back
-aws cloudformation delete-stack --stack-name devolu-socle
-```
+Depuis le dépôt `Devolu_infra`, avec `terraform destroy`. La distribution CloudFront est protégée
+(`prevent_destroy`) : retirer d'abord cette protection, car l'adresse du site sera perdue.

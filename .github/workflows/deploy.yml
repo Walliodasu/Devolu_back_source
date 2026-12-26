@@ -1,8 +1,10 @@
 # Déploiement du backend sur AWS (docs/deploiement-aws.md).
 #
-# Un push sur `prod` : toute la CI, puis l'image Docker, puis la pile CloudFormation. Les autres
-# branches ne peuvent rien déployer, et pas seulement à cause du `on:` ci-dessous : le rôle AWS
-# refuse tout jeton qui ne vient pas de la branche `prod` (infra/bootstrap.yaml).
+# Un push sur `prod` : toute la CI, puis une nouvelle image Docker, donnée à la fonction Lambda. Tout
+# le reste (mémoire, variables d'environnement, modèle Bedrock) se règle dans le dépôt Devolu_infra.
+#
+# Les autres branches ne peuvent rien déployer, et pas seulement à cause du `on:` ci-dessous : le rôle AWS
+# refuse tout jeton qui ne vient pas de la branche `prod` (Devolu_infra, socle/main.tf).
 
 name: Déploiement
 
@@ -68,32 +70,33 @@ jobs:
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/devolu-api:${{ github.sha }}
 
-      # Changer de modèle Bedrock, ou brancher un secret, se fait ici : une ligne, un commit.
-      - name: Déployer la pile
+      # La version en service, notée avant d'y toucher : c'est elle que l'on remet en cas de problème.
+      - name: Mettre la nouvelle image en service
+        id: service
         run: |
-          aws cloudformation deploy \
-            --stack-name devolu-back \
-            --template-file infra/backend.yaml \
-            --no-fail-on-empty-changeset \
-            --parameter-overrides \
-              "Image=$IMAGE" \
-              "ModeleRapide=bedrock/converse/eu.amazon.nova-2-lite-v1:0" \
-              "ModeleRedaction=bedrock/converse/eu.amazon.nova-2-lite-v1:0" \
-              "IdentifiantSecret="
+          ancienne=$(aws lambda get-function --function-name devolu-api \
+            --query Code.ImageUri --output text)
+          echo "ancienne=$ancienne" >> "$GITHUB_OUTPUT"
+          aws lambda update-function-code --function-name devolu-api --image-uri "$IMAGE" \
+            --query LastUpdateStatus --output text
+          aws lambda wait function-updated-v2 --function-name devolu-api
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/devolu-api:${{ github.sha }}
-
-      - name: Expliquer un échec
-        if: failure()
-        run: |
-          aws cloudformation describe-stack-events --stack-name devolu-back \
-            --query "StackEvents[?contains(ResourceStatus, 'FAILED')].[LogicalResourceId, ResourceStatusReason]" \
-            --output table || true
 
       - name: Vérifier le backend déployé
         run: |
           aws lambda invoke --function-name devolu-api \
             --cli-binary-format raw-in-base64-out \
-            --payload file://infra/verification.json reponse.txt
+            --payload file://.github/verification.json reponse.txt
           cat reponse.txt
           grep --text --quiet --extended-regexp 'statut\\?":\\?"ok' reponse.txt
+
+      - name: Remettre l'ancienne image
+        if: failure() && steps.service.outputs.ancienne != ''
+        run: |
+          aws lambda update-function-code --function-name devolu-api --image-uri "$ANCIENNE" \
+            --query LastUpdateStatus --output text
+          aws lambda wait function-updated-v2 --function-name devolu-api
+          echo "::error::Nouvelle version refusée, l'ancienne est de nouveau en service."
+        env:
+          ANCIENNE: ${{ steps.service.outputs.ancienne }}

@@ -2,7 +2,7 @@
 
 Le secret est un objet JSON dont les clés sont les noms de champs de `Settings`, par exemple
 `{"neo4j_password": "…"}`. Lambda ne reçoit que l'identifiant du secret, jamais sa valeur : elle
-n'apparaît donc ni dans la console Lambda, ni dans le gabarit CloudFormation, ni dans la CI.
+n'apparaît donc ni dans la console Lambda, ni dans l'état Terraform, ni dans la CI.
 """
 
 from __future__ import annotations

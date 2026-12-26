@@ -1,6 +1,6 @@
 # ADR-016 — Production sur AWS, sans serveur allumé en permanence
 
-- **Statut** : Retenue. Gabarits et chaîne de déploiement écrits et testés hors AWS ; premier déploiement réel à faire.
+- **Statut** : Retenue, en production depuis le 2026-12-26. Le choix de CloudFormation est remplacé par Terraform (ADR-017).
 - **Date** : 2026-12-26
 
 ## Contexte
@@ -16,7 +16,7 @@ Le projet tournait uniquement en local. La production doit être sur AWS, avec u
 | État de conversation | DynamoDB à la demande | ElastiCache : facturé en continu, et exige un réseau privé |
 | Modèle de langage | Bedrock, Amazon Nova 2 Lite, profil d'inférence `eu.` | Claude Haiku 5.5, premier choix : refusé à ce compte par AWS (403). Sonnet 5.6 et Opus 5.6 : pas de profil limité à l'Union européenne |
 | Secrets | Rôles IAM ; Secrets Manager branché, non créé par défaut | Une clé d'API Bedrock dans un secret : un secret de plus à protéger, là où un rôle n'en crée aucun |
-| Infrastructure décrite en code | CloudFormation | Terraform : un état à héberger et à verrouiller, sans bénéfice à cette échelle |
+| Infrastructure décrite en code | CloudFormation, remplacé depuis (ADR-017) | Terraform : un état à héberger et à verrouiller, sans bénéfice à cette échelle |
 | Droits de la CI | OIDC GitHub, un rôle par dépôt, branche `prod` seulement | Des clés d'accès AWS dans les secrets GitHub : permanentes, donc volables |
 
 CloudFront sert le site et l'API sous une seule adresse : pas de CORS, et l'adresse de la fonction refuse tout appel qui ne vient pas de lui.
