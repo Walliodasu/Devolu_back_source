@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from devolu.api.schemas.conversation import ConversationRequest
 from devolu.api.schemas.entree import SimulationRequest
+from devolu.settings import Settings
 
 
 def _cas(**modifs: Any) -> dict[str, Any]:
@@ -78,7 +79,9 @@ def test_naissance_le_jour_du_deces_acceptee() -> None:
         {"age": 150},
     ],
 )
-def test_le_refus_passe_par_http_en_422_lisible(modif: dict[str, Any]) -> None:
+def test_le_refus_passe_par_http_en_422_lisible(
+    modif: dict[str, Any], settings_test: Settings
+) -> None:
     """Régression : valider le modèle seul ne suffisait pas — le gestionnaire de 422 renvoyait
     le contexte des erreurs pydantic, et sa sérialisation JSON échouait en 500."""
     from fastapi.testclient import TestClient
@@ -92,7 +95,7 @@ def test_le_refus_passe_par_http_en_422_lisible(modif: dict[str, Any]) -> None:
         cas["famille"]["personnes"][1]["date_naissance"] = modif["naissance"]
     if "age" in modif:
         cas["biens"][0]["demembrement"] = {"role_defunt": "nu_proprietaire", "age_usufruitier": 150}
-    client = TestClient(create_app(), raise_server_exceptions=False)
+    client = TestClient(create_app(settings_test), raise_server_exceptions=False)
 
     reponse = client.post("/v1/simulation", json=cas)
 

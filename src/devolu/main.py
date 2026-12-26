@@ -102,18 +102,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """
         composants: dict[str, str] = {}
 
-        try:
-            client = redis.Redis.from_url(settings.redis_dsn, socket_connect_timeout=1)
-            client.ping()
-            composants["redis"] = "ok"
-        except (redis.RedisError, ValueError) as exc:
-            # `ValueError` couvre une `DEVOLU_REDIS_DSN` malformée : `Redis.from_url()` la lève
-            # avant même la moindre tentative réseau, donc avant que `redis.RedisError` ne
-            # puisse s'appliquer. Sans ce second type, une DSN mal écrite ferait planter
-            # `/readyz` en 500 au lieu de renvoyer proprement "indisponible" — trouvé par la
-            # vérification indépendante de la phase P0.
-            composants["redis"] = "indisponible"
-            logger.error("readyz_redis_indisponible", type_exception=type(exc).__name__)
+        # Un seul des deux stockages de session est branché (`checkpoint_backend`).
+        if settings.checkpoint_backend == "dynamodb":
+            from devolu.adapters.aws.checkpoints import table_disponible
+
+            sessions = "dynamodb"
+            disponible = table_disponible(settings.dynamodb_table or "")
+            composants[sessions] = "ok" if disponible else "indisponible"
+        else:
+            sessions = "redis"
+            try:
+                client = redis.Redis.from_url(settings.redis_dsn, socket_connect_timeout=1)
+                client.ping()
+                composants["redis"] = "ok"
+            except (redis.RedisError, ValueError) as exc:
+                # `ValueError` couvre une `DEVOLU_REDIS_DSN` malformée : `Redis.from_url()` la lève
+                # avant même la moindre tentative réseau, donc avant que `redis.RedisError` ne
+                # puisse s'appliquer. Sans ce second type, une DSN mal écrite ferait planter
+                # `/readyz` en 500 au lieu de renvoyer proprement "indisponible" — trouvé par la
+                # vérification indépendante de la phase P0.
+                composants["redis"] = "indisponible"
+                logger.error("readyz_redis_indisponible", type_exception=type(exc).__name__)
 
         try:
             referentiel = get_referentiel()
@@ -144,7 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             composants["neo4j"] = "non_configure"
 
-        pret = composants["redis"] == "ok" and composants["referentiel"] == "ok"
+        pret = composants[sessions] == "ok" and composants["referentiel"] == "ok"
         return {
             "statut": "ok" if pret else "degrade",
             "composants": composants,

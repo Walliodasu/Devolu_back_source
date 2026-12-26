@@ -54,10 +54,15 @@ Commandes courantes : `uv sync` (installe), `poe check` (lint + typecheck + test
   niveau module ailleurs ; le serveur se lance en mode factory (`uvicorn devolu.main:create_app
   --factory`) pour que l'import du module n'ait aucun effet de bord.
 
-## Infrastructure : 0 €, sans GCP
+## Infrastructure
 
-Contrainte explicite du projet (voir `.claude/TODO.md`, §0 bis) : aucun service Google Cloud
-payant. Neo4j Community et Redis tournent en conteneurs Docker locaux (`compose.yaml`) ; le LLM
+**Production : AWS** (ADR-016, `docs/deploiement-aws.md`). Seul un push sur `prod` déploie. Tout
+service AWS se décrit dans `infra/*.yaml`, jamais à la main dans la console ; rien qui se facture au
+repos ; un droit IAM plutôt qu'un secret chaque fois que c'est possible. `boto3` ne s'importe que
+dans `adapters/aws/`.
+
+**Développement : 0 €, sans GCP.** Contrainte explicite du projet (voir `.claude/TODO.md`, §0 bis) :
+aucun service Google Cloud payant. Neo4j Community et Redis tournent en conteneurs Docker locaux (`compose.yaml`) ; le LLM
 est appelé via une clé Google AI Studio **gratuite**, par LiteLLM. Neo4j n'apparaît dans
 `compose.yaml` qu'à partir de la phase P5 (voir ADR-002) : avant cette phase, le référentiel
 tourne entièrement sur un snapshot en mémoire, et faire tourner Neo4j serait un service inutilisé.

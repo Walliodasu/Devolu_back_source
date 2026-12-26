@@ -3,7 +3,8 @@ clé Google AI Studio gratuite, jamais un service GCP payant).
 
 Deux alias (`fast`/`strong`) plutôt qu'un nom de modèle en dur dans les nœuds : les deux pointent
 le même modèle gratuit par défaut (voir `settings.py`), et changer de fournisseur ou de palier
-reste une ligne de `.env`, jamais un redéploiement.
+reste une ligne de `.env`, jamais un redéploiement. Sur AWS, ces alias désignent un modèle Amazon
+Bedrock (`bedrock/converse/…`) et `llm_api_key` reste vide : c'est le rôle IAM qui authentifie.
 
 Cache disque persistant, clé `sha256(modèle + prompt)` : deux appels identiques (même modèle, même
 prompt caractère pour caractère) renvoient la même réponse sans repasser par le réseau — ce qui
@@ -70,16 +71,18 @@ class LiteLLMRouter:
             "fast": settings.llm_model_fast,
             "strong": settings.llm_model_strong,
         }
-        self._cache_dir = Path(settings.llm_cache_dir)
+        self._cache_dir = Path(settings.llm_cache_dir) if settings.llm_cache_dir else None
 
-    def _chemin_cache(self, modele: str, prompt: str) -> Path:
+    def _chemin_cache(self, modele: str, prompt: str) -> Path | None:
+        if self._cache_dir is None:
+            return None
         cle = hashlib.sha256(f"{modele}\n{prompt}".encode()).hexdigest()
         return self._cache_dir / f"{cle}.txt"
 
     def completion(self, *, alias: AliasModele, prompt: str) -> str:
         modele = self._modeles[alias]
         chemin_cache = self._chemin_cache(modele, prompt)
-        if chemin_cache.exists():
+        if chemin_cache is not None and chemin_cache.exists():
             return chemin_cache.read_text(encoding="utf-8")
 
         cle_api = (
@@ -89,8 +92,9 @@ class LiteLLMRouter:
         )
         texte = self._completer_avec_reprise(modele, cle_api, prompt)
 
-        self._cache_dir.mkdir(parents=True, exist_ok=True)
-        chemin_cache.write_text(texte, encoding="utf-8")
+        if chemin_cache is not None:
+            chemin_cache.parent.mkdir(parents=True, exist_ok=True)
+            chemin_cache.write_text(texte, encoding="utf-8")
         return texte
 
     def _completer_avec_reprise(self, modele: str, cle_api: str | None, prompt: str) -> str:

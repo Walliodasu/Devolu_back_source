@@ -1,6 +1,6 @@
 """`SimulationState` — l'état porté par le graphe LangGraph (`agents/graph.py`).
 
-Périmètre P6 (voir `.claude/TODO.md`, §0 ter, et ADR-016) : le CDC §2.6 ne fixe pas de schéma
+Périmètre P6 (voir `.claude/TODO.md`, §0 ter) : le CDC §2.6 ne fixe pas de schéma
 d'état exploitable tel quel (aucun champ n'y est typé), le graphe minimal du POC (élicitation,
 agent adverse, citateur — pas d'optimiseur) définit donc le sien, dérivé des nœuds réellement
 implémentés plutôt que d'un schéma générique repris sans vérification.
@@ -56,6 +56,18 @@ from devolu.domain.trace import LigneCalcul
 from devolu.domain.values import Ref
 
 OrigineQuestion = Literal["elicitor", "adversary"]
+
+# Seuls types applicatifs qu'un checkpointer (Redis ou DynamoDB) accepte de relire.
+MODULES_AUTORISES: list[tuple[str, ...]] = [
+    ("devolu.agents.state", "Question"),
+    ("devolu.agents.state", "EchangeElicitation"),
+    ("devolu.api.schemas.entree",),
+    ("devolu.domain.trace", "LigneCalcul"),
+    ("devolu.domain.resolvers.r2_liquidation", "Liquidation"),
+    ("devolu.domain.resolvers.r2_liquidation", "MasseCivile"),
+    ("devolu.domain.resolvers.r3_fiscalite", "Fiscalite"),
+    ("devolu.domain.resolvers.r3_fiscalite", "DroitsHeritier"),
+]
 
 
 @dataclass(frozen=True, slots=True)

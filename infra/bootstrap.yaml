@@ -1,0 +1,283 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Devolu - socle, cree UNE FOIS a la main (docs/deploiement-aws.md). Contient ce que la CI ne doit
+  jamais pouvoir modifier elle-meme : les identites et leurs droits. Tout le reste est deploye par
+  GitHub Actions.
+
+Parameters:
+  # Format immuable des jetons OIDC de GitHub : les numeros sont les identifiants permanents du
+  # compte et du depot. Quelqu'un qui recreerait un depot du meme nom n'obtiendrait aucun acces.
+  DepotBack:
+    Type: String
+    Default: Walliodasu@96730865/Devolu_back_source@1371518979
+  DepotFront:
+    Type: String
+    Default: Walliodasu@96730865/Devolu_front_source@1371519895
+  Branche:
+    Type: String
+    Default: prod
+    Description: La seule branche dont un push peut obtenir des droits AWS.
+  AvecSecret:
+    Type: String
+    Default: "non"
+    AllowedValues: ["oui", "non"]
+    Description: >-
+      Creer le secret devolu/backend (environ 0,40 USD par mois). Inutile tant que l'application
+      n'a aucun secret, ce qui est le cas avec Bedrock et DynamoDB.
+
+Conditions:
+  SecretVoulu: !Equals [!Ref AvecSecret, "oui"]
+
+Resources:
+  # --- Le depot d'images Docker -----------------------------------------------------------------
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: devolu-api
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        # Cinq images : de quoi revenir en arriere, sans accumuler de stockage facture.
+        LifecyclePolicyText: |
+          {"rules": [{"rulePriority": 1, "description": "garder les 5 dernieres images",
+            "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 5},
+            "action": {"type": "expire"}}]}
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaTelechargeLImage
+            Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+            Condition:
+              StringLike:
+                "aws:sourceArn": !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*
+
+  # --- Le secret, seulement s'il y a quelque chose a y mettre ------------------------------------
+  Secret:
+    Type: AWS::SecretsManager::Secret
+    Condition: SecretVoulu
+    Properties:
+      Name: devolu/backend
+      Description: >-
+        Objet JSON dont les cles sont des champs de Settings (src/devolu/settings.py). A remplir
+        dans la console, jamais dans un fichier du depot.
+      SecretString: "{}"
+
+  # --- L'identite du backend pendant qu'il tourne ------------------------------------------------
+  RoleApi:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: devolu-api
+      Description: Ce que le backend a le droit de faire sur AWS, et rien d'autre.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: execution
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Journaux
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/devolu-api:*
+              - Sid: Conversations
+                Effect: Allow
+                Action:
+                  - dynamodb:BatchGetItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:DescribeTable
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/devolu-sessions
+              # Un profil d'inference `eu.` repartit les appels entre regions de l'Union : il faut
+              # le droit sur le profil ET sur le modele dans chacune de ces regions.
+              - Sid: Bedrock
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/eu.anthropic.claude-*
+                  - !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/eu.amazon.nova-*
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-*
+                  - !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/amazon.nova-*
+              - !If
+                - SecretVoulu
+                - Sid: Secret
+                  Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref Secret
+                - !Ref AWS::NoValue
+
+  # --- GitHub Actions, sans cle d'acces ----------------------------------------------------------
+  # GitHub signe un jeton disant « je suis le depot X, branche prod » ; AWS le verifie et prete un
+  # role pour une heure. Aucune cle AWS n'est donc stockee chez GitHub.
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  RoleDeploiementBack:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: devolu-deploiement-back
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHub }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${DepotBack}:ref:refs/heads/${Branche}
+      Policies:
+        - PolicyName: deploiement
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ConnexionAuRegistre
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PublierLImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:GetRepositoryPolicy
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt Images.Arn
+              - Sid: Pile
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ExecuteChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/devolu-back/*
+              - Sid: LireLeGabarit
+                Effect: Allow
+                Action: [cloudformation:GetTemplateSummary, cloudformation:ValidateTemplate]
+                Resource: "*"
+              - Sid: LaFonction
+                Effect: Allow
+                Action: lambda:*
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:devolu-api
+              - Sid: DonnerSonIdentiteALaFonction
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt RoleApi.Arn
+                Condition:
+                  StringEquals: { "iam:PassedToService": lambda.amazonaws.com }
+              # Gerer la table, jamais lire ce qu'elle contient : ni GetItem, ni Query, ni Scan.
+              - Sid: LaTable
+                Effect: Allow
+                Action:
+                  - dynamodb:CreateTable
+                  - dynamodb:DeleteTable
+                  - dynamodb:Describe*
+                  - dynamodb:GetResourcePolicy
+                  - dynamodb:ListTagsOfResource
+                  - dynamodb:TagResource
+                  - dynamodb:UntagResource
+                  - dynamodb:UpdateContinuousBackups
+                  - dynamodb:UpdateTable
+                  - dynamodb:UpdateTimeToLive
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/devolu-sessions
+              - Sid: LeJournal
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:DeleteRetentionPolicy
+                  - logs:GetDataProtectionPolicy
+                  - logs:ListTagsForResource
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/devolu-api
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/devolu-api:*
+              - Sid: ListerLesJournaux
+                Effect: Allow
+                Action: [logs:DescribeIndexPolicies, logs:DescribeLogGroups, logs:DescribeResourcePolicies]
+                Resource: "*"
+
+  RoleDeploiementFront:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: devolu-deploiement-front
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHub }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${DepotFront}:ref:refs/heads/${Branche}
+      Policies:
+        - PolicyName: deploiement
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Pile
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ExecuteChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/devolu-front/*
+              # `ListExports` : la pile front lit l'adresse du backend exportee par la pile back.
+              - Sid: LireLeGabarit
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ListExports
+                  - cloudformation:ValidateTemplate
+                Resource: "*"
+              - Sid: LeBucketDuSite
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub arn:${AWS::Partition}:s3:::devolu-front-${AWS::AccountId}
+                  - !Sub arn:${AWS::Partition}:s3:::devolu-front-${AWS::AccountId}/*
+              # CloudFront attribue lui-meme les identifiants de distribution : impossible de les
+              # nommer ici a l'avance.
+              - Sid: CloudFront
+                Effect: Allow
+                Action: cloudfront:*
+                Resource: "*"
+              - Sid: AutoriserCloudFrontAAppelerLeBackend
+                Effect: Allow
+                Action: [lambda:AddPermission, lambda:GetPolicy, lambda:RemovePermission]
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:devolu-api
+
+Outputs:
+  RoleBack:
+    Description: Variable AWS_DEPLOY_ROLE_ARN du depot Devolu_back_source
+    Value: !GetAtt RoleDeploiementBack.Arn
+  RoleFront:
+    Description: Variable AWS_DEPLOY_ROLE_ARN du depot Devolu_front_source
+    Value: !GetAtt RoleDeploiementFront.Arn
+  Region:
+    Description: Variable AWS_REGION des deux depots
+    Value: !Ref AWS::Region

@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     # Volontairement sans valeur par défaut (cf. docstring du module).
     millesime_referentiel: str
 
+    # Où vit l'état d'une conversation, le temps de ses deux heures : Redis en local, DynamoDB sur
+    # AWS (ADR-016). `dynamodb_table` n'est requis que dans le second cas.
+    checkpoint_backend: Literal["redis", "dynamodb"] = "redis"
+    dynamodb_table: str | None = None
+
     # Redis — checkpoints de conversation anonymes, TTL court (cf. décisions D2 et D5).
     redis_dsn: str = "redis://127.0.0.1:6379/0"
     checkpoint_ttl_seconds: int = 7200
@@ -61,8 +66,14 @@ class Settings(BaseSettings):
     llm_model_strong: str = "gemini/gemini-flash-latest"
     # Cache disque persistant, clé `sha256(modèle + prompt)` (voir `adapters/llm/router.py`) : sert
     # la reproductibilité des réponses et la CI hors ligne, jamais une source de vérité — supprimer
-    # ce dossier ne perd aucune donnée de cas, seulement des appels LLM à refaire.
+    # ce dossier ne perd aucune donnée de cas, seulement des appels LLM à refaire. Vide = pas de
+    # cache : obligatoire sur Lambda, dont le disque est en lecture seule, et cohérent avec « le
+    # serveur ne stocke rien » dès que de vrais utilisateurs passent.
     llm_cache_dir: str = ".cache/llm"
+
+    # Identifiant d'un secret AWS Secrets Manager (ADR-016). Ses valeurs remplacent les champs du
+    # même nom ci-dessus ; absent, rien n'est lu.
+    secrets_id: str | None = None
 
 
 @lru_cache
@@ -75,4 +86,9 @@ def get_settings() -> Settings:
     # `type: ignore[call-arg]` : pydantic-settings peuple les champs requis depuis l'environnement
     # ou le fichier `.env` à l'exécution ; mypy ne le sait pas statiquement et signale un faux
     # positif connu sur `BaseSettings()` appelé sans argument.
-    return Settings()  # type: ignore[call-arg]
+    settings = Settings()  # type: ignore[call-arg]
+    if settings.secrets_id is None:
+        return settings
+    from devolu.adapters.aws.secrets import lire_secret
+
+    return Settings(**lire_secret(settings.secrets_id))  # type: ignore[arg-type]

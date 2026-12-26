@@ -13,7 +13,7 @@ L'interface Angular vit dans le dépôt frère
 
 | Promesse | Comment |
 |---|---|
-| **Le serveur ne stocke rien.** | Aucune base utilisateur. Le cas voyage dans la requête ; seule la conversation guidée garde un état anonyme dans Redis, deux heures. Les prénoms ne quittent jamais le navigateur (ADR-005). |
+| **Le serveur ne stocke rien.** | Aucune base utilisateur. Le cas voyage dans la requête ; seule la conversation guidée garde un état anonyme, inutilisable après deux heures (Redis en local, DynamoDB sur AWS, qui peut mettre quelques jours à effacer physiquement : ADR-016). Les prénoms ne quittent jamais le navigateur (ADR-005). |
 | **Chaque montant est prouvé.** | Toute fonction qui produit un montant produit aussi ses `LigneCalcul` (libellé, détail, article, version). Le front rend chaque montant cliquable jusqu'à cette preuve. |
 | **Le LLM ne calcule jamais.** | L'arithmétique et les règles sont du Python déterministe (`Decimal`, `Fraction`), testé sans LLM. Le LLM pose les questions et rédige ; un citateur déterministe supprime toute phrase dont un nombre n'est pas dans la trace du calcul. |
 
@@ -41,7 +41,7 @@ direct.
 ## Vérifier
 
 ```bash
-poe check               # ruff + mypy --strict + 454 tests unitaires
+poe check               # ruff + mypy --strict + 460 tests unitaires
 poe test-integration    # 41 tests contre Redis et Neo4j réels (après poe up)
 poe eval                # rejoue le jeu de référence : 8 cas vérifiés, au centime
 ```
@@ -59,21 +59,29 @@ src/devolu/
   domain/       le droit et l'arithmétique — Python pur, aucun service externe
     resolvers/    R1 dévolution civile · R2 liquidation · R3 fiscalité
   ports/        les Protocol dont dépend le domaine (référentiel, LLM)
-  adapters/     leurs implémentations : snapshot mémoire, Neo4j, Redis, LiteLLM
+  adapters/     leurs implémentations : snapshot mémoire, Neo4j, Redis, LiteLLM, AWS
   agents/       la conversation LangGraph : élicitation, agent adverse, rédacteur, citateur
   api/          FastAPI, erreurs RFC 9457
 referentiel/    le droit applicable, en YAML versionné — source de vérité (ADR-003)
 eval/           jeu de référence et comparaison contre un LLM seul et un RAG vectoriel
-docs/adr/       15 décisions d'architecture, une page chacune
+docs/adr/       16 décisions d'architecture, une page chacune
+infra/          la production AWS, en CloudFormation
 ```
 
 Le calcul tourne sur un snapshot en mémoire du référentiel ; Neo4j en est une projection
 reconstructible (`poe load-referentiel`), contrôlée équivalente par des tests de contrat.
 
-## Infrastructure : 0 €
+## Production : AWS
 
-Tout tourne en local (Docker Compose) ou sur des paliers gratuits : Neo4j Community, Redis, Gemini
-via une clé Google AI Studio gratuite appelée par LiteLLM. Aucun service cloud payant.
+Un push sur la branche `prod` rejoue la CI puis déploie, sans clé AWS stockée chez GitHub. Le
+backend tourne dans Lambda, le front dans S3 et CloudFront, le modèle de langage dans Bedrock,
+l'état des conversations dans DynamoDB. Rien n'est allumé quand personne n'utilise le site.
+Guide complet, écrit pour quelqu'un qui débute sur AWS : [docs/deploiement-aws.md](docs/deploiement-aws.md).
+
+## Développement : 0 €
+
+En développement, tout tourne en local (Docker Compose) ou sur des paliers gratuits : Neo4j Community, Redis, Gemini
+via une clé Google AI Studio gratuite appelée par LiteLLM.
 
 Le palier gratuit de Gemini est limité (quelques requêtes par minute, une vingtaine par jour et par
 modèle) : le routeur respecte le délai imposé par le quota, et met chaque réponse en cache disque

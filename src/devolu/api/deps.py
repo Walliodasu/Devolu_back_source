@@ -43,9 +43,17 @@ def get_llm_router() -> LLMRouter:
 @lru_cache
 def get_graphe() -> CompiledStateGraph[SimulationState, None, SimulationState, SimulationState]:
     """Le graphe LangGraph compilé, construit une seule fois avec son checkpointer Redis (voir
-    `adapters.redis.checkpoints`) — jamais reconstruit par requête, comme `get_referentiel`."""
+    `adapters.redis.checkpoints`), ou DynamoDB sur AWS (`adapters.aws.checkpoints`) — jamais
+    reconstruit par requête, comme `get_referentiel`."""
+    settings = get_settings()
+    if settings.checkpoint_backend == "dynamodb":
+        from devolu.adapters.aws.checkpoints import construire_checkpointer_dynamodb
+
+        return construire_graphe(
+            _snapshot(), get_llm_router(), construire_checkpointer_dynamodb(settings)
+        )
     try:
-        checkpointer = construire_checkpointer(get_settings())
+        checkpointer = construire_checkpointer(settings)
     except (RedisConnectionError, RedisTimeoutError) as exc:
         # Cause connue, explication utile : un 503 que le front affiche tel quel, jamais un 500
         # générique (`lru_cache` ne mémorise pas une exception : le prochain appel réessaie).

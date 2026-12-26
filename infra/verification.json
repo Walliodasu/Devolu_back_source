@@ -1,0 +1,26 @@
+{
+  "version": "2.0",
+  "routeKey": "$default",
+  "rawPath": "/readyz",
+  "rawQueryString": "",
+  "headers": { "host": "verification" },
+  "requestContext": {
+    "accountId": "anonymous",
+    "apiId": "verification",
+    "domainName": "verification",
+    "domainPrefix": "verification",
+    "http": {
+      "method": "GET",
+      "path": "/readyz",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "deploiement"
+    },
+    "requestId": "verification",
+    "routeKey": "$default",
+    "stage": "$default",
+    "time": "01/Jan/2026:00:00:00 +0000",
+    "timeEpoch": 1767225600000
+  },
+  "isBase64Encoded": false
+}

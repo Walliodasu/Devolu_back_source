@@ -49,7 +49,10 @@ def _filtrer_contenu_sensible(
 
 def configurer_logging(env: str) -> None:
     """À appeler une fois, au démarrage du processus (`create_app`)."""
-    logging.basicConfig(stream=sys.stdout, level=logging.INFO, format="%(message)s")
+    # WARNING : ce réglage ne concerne que les bibliothèques, qui n'appliquent pas la liste blanche
+    # ci-dessus (celle de DynamoDB décrit chaque écriture au niveau INFO). Les événements de
+    # l'application passent par structlog, plus bas, et restent au niveau INFO.
+    logging.basicConfig(stream=sys.stdout, level=logging.WARNING, format="%(message)s")
 
     structlog.configure(
         processors=[

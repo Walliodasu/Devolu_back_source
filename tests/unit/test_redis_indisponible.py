@@ -28,10 +28,14 @@ _CAS_MINIMAL = {
 
 
 @pytest.fixture(autouse=True)
-def _graphe_non_memorise() -> Iterator[None]:
+def _graphe_non_memorise(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    # Seul réglage sans valeur par défaut : sans lui, ce test exigerait un `.env`, absent en CI.
+    monkeypatch.setenv("DEVOLU_MILLESIME_REFERENTIEL", "2026-09-15")
+    get_settings.cache_clear()
     deps.get_graphe.cache_clear()
     yield
     deps.get_graphe.cache_clear()
+    get_settings.cache_clear()
 
 
 @pytest.mark.parametrize("panne", [RedisConnectionError, RedisTimeoutError])
