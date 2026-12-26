@@ -471,6 +471,79 @@
         "title": "DroitsResponse",
         "type": "object"
       },
+      "ErreurSite": {
+        "additionalProperties": false,
+        "properties": {
+          "colonne": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colonne"
+          },
+          "fichier": {
+            "anyOf": [
+              {
+                "pattern": "^(main|chunk|polyfills|scripts)-[A-Z0-9]{8}\\.js$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fichier"
+          },
+          "ligne": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ligne"
+          },
+          "page": {
+            "enum": [
+              "accueil",
+              "cas",
+              "resultat",
+              "conversation",
+              "atelier",
+              "autre"
+            ],
+            "title": "Page",
+            "type": "string"
+          },
+          "type_erreur": {
+            "maxLength": 40,
+            "pattern": "^[A-Za-z]*(Error|Exception|ErrorResponse)$",
+            "title": "Type Erreur",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^(dev|[0-9a-f]{7,40})$",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "type_erreur",
+          "version"
+        ],
+        "title": "ErreurSite",
+        "type": "object"
+      },
       "EvenementErreur": {
         "additionalProperties": false,
         "description": "Événement SSE (`event: erreur`) — toujours le dernier événement du flux quand il apparaît :\n`ConfigurationNonGeree`, une autre erreur de domaine, ou le filet de sécurité générique (voir\n`api.routers.conversation._flux`, qui documente pourquoi une exception levée ici ne peut plus\njamais devenir un `ProblemDetail` HTTP une fois le flux commencé).",
@@ -1488,6 +1561,40 @@
         "summary": "Poster Droits",
         "tags": [
           "calcul"
+        ]
+      }
+    },
+    "/v1/journal/erreur-site": {
+      "post": {
+        "operationId": "signaler_erreur_site_v1_journal_erreur_site_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ErreurSite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Signaler Erreur Site",
+        "tags": [
+          "journal"
         ]
       }
     },

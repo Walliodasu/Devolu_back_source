@@ -34,7 +34,7 @@ from datetime import date
 
 from langgraph.types import interrupt
 
-from devolu.agents.nodes.adversary import detecter, formuler_relance
+from devolu.agents.nodes.adversary import CONSIGNE_QUESTION, detecter, formuler_relance
 from devolu.agents.state import (
     EchangeElicitation,
     Question,
@@ -58,7 +58,7 @@ _GABARIT_OPTION_CONJOINT = (
     "Tu rédiges une question brève et neutre, en français, pour un utilisateur qui simule une "
     "succession. Le conjoint survivant, {conjoint}, peut choisir entre le quart de la succession "
     "en pleine propriété et la totalité en usufruit (art. 757 du Code civil) : demande-lui "
-    "laquelle il choisit, sans donner toi-même d'avis ni de conseil."
+    "laquelle il choisit, sans donner toi-même d'avis ni de conseil." + CONSIGNE_QUESTION
 )
 
 _PATTERN_AGE = re.compile(r"(\d{1,3})")

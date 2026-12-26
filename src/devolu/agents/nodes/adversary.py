@@ -163,11 +163,20 @@ _GABARITS_FAIT: dict[str, str] = {
     ),
 }
 
+# Commune à toutes les questions : le front affiche le texte tel quel. Sans elle, Amazon Nova écrit
+# une lettre (titre « ### », « Bonjour Paul » adressé au défunt, « [Votre nom] » en signature) :
+# constaté sur le site en ligne.
+CONSIGNE_QUESTION = (
+    " Réponds uniquement par la question, en une ou deux phrases de texte brut : aucun titre, "
+    "aucune mise en forme Markdown, aucune salutation ni signature. Les noms du constat désignent "
+    "des personnes ou des biens du dossier, jamais la personne à qui tu t'adresses."
+)
+
 _GABARIT_RELANCE = (
     "Tu rédiges une relance polie et brève, en français, à destination d'un utilisateur qui "
     "simule une succession. Formule une seule question à partir du constat suivant, sans jamais "
     "ajouter de chiffre ni de fait qui n'y figure pas : {fait_a_confirmer}. "
-    "Fondement : {fondement_article}."
+    "Fondement : {fondement_article}." + CONSIGNE_QUESTION
 )
 
 

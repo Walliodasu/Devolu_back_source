@@ -21,6 +21,7 @@ from fastapi.openapi.utils import get_openapi
 from devolu.api.deps import get_referentiel
 from devolu.api.errors import FiletErreursInternes, install_exception_handlers
 from devolu.api.routers.conversation import router as conversation_router
+from devolu.api.routers.journal import router as journal_router
 from devolu.api.routers.referentiel import router as referentiel_router
 from devolu.api.routers.simulation import router as simulation_router
 from devolu.observability.logging import configurer_logging
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(simulation_router)
     app.include_router(referentiel_router)
     app.include_router(conversation_router)
+    app.include_router(journal_router)
     app.openapi = lambda: _generer_openapi(app)  # type: ignore[method-assign]
 
     @app.get("/healthz", tags=["infra"])

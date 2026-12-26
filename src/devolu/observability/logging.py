@@ -37,6 +37,12 @@ CLES_AUTORISEES: frozenset[str] = frozenset(
         "nb_lignes_calcul",
         "nb_cas",
         "nb_reussis",
+        # Erreurs du site : valeurs fermées par `api.schemas.journal`, jamais du texte libre.
+        "page",
+        "version_site",
+        "fichier_js",
+        "ligne_js",
+        "colonne_js",
     }
 )
 

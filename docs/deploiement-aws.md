@@ -177,6 +177,26 @@ Journal du backend en direct, depuis CloudShell :
 aws logs tail /aws/lambda/devolu-api --follow
 ```
 
+### Erreurs du site
+
+Le site s'exécute dans le navigateur du visiteur : AWS ne voit pas ses pannes. En production, il les
+signale donc à l'API (`POST /v1/journal/erreur-site`), qui les écrit dans ce même journal. Un
+rapport contient la page, le type d'erreur, le commit publié et l'endroit du code, jamais le message
+ni une valeur du cas. Il ne couvre pas une panne antérieure au démarrage d'Angular.
+
+Dans la console : CloudWatch → Logs Insights, groupe `/aws/lambda/devolu-api`, puis :
+
+```
+fields @timestamp, page, type_exception, version_site, fichier_js, ligne_js, colonne_js
+| filter event = "erreur_site"
+| sort @timestamp desc
+```
+
+Pour retrouver la ligne d'origine : ouvrir `https://<adresse du site>/<fichier_js>`, puis les outils
+de développement du navigateur (F12), onglet Sources, et aller à `ligne_js:colonne_js`. Le navigateur
+affiche le TypeScript correspondant, car les cartes de code source sont publiées avec le site : le
+code est déjà public, elles ne révèlent rien de plus.
+
 ## Tout supprimer
 
 Dans cet ordre, car chaque pile dépend de la suivante :
