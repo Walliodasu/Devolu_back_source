@@ -38,6 +38,7 @@ docstring de ce module).
 from __future__ import annotations
 
 import dataclasses
+import re
 from dataclasses import dataclass, field
 
 from langgraph.types import interrupt
@@ -163,6 +164,16 @@ _GABARITS_FAIT: dict[str, str] = {
     ),
 }
 
+# Ce que chaque question demande, décidé ici comme le constat lui-même. Avec le seul constat, Amazon
+# Nova demandait si l'article 669 « s'applique » au lieu de demander l'âge de l'usufruitier.
+_DEMANDES: dict[str, str] = {
+    "regime_matrimonial": "si {defunt} était marié, et sous quel régime matrimonial",
+    "age_usufruitier": "l'âge de l'usufruitier du bien {bien}",
+    "aucune_donation": "si {defunt} avait consenti des donations de son vivant",
+    "aucun_contrat_assurance_vie": "si {defunt} avait souscrit un contrat d'assurance-vie",
+    "souche_sans_descendance": "si {auteur} avait des enfants",
+}
+
 # Commune à toutes les questions : le front affiche le texte tel quel. Sans elle, Amazon Nova écrit
 # une lettre (titre « ### », « Bonjour Paul » adressé au défunt, « [Votre nom] » en signature) :
 # constaté sur le site en ligne.
@@ -174,10 +185,15 @@ CONSIGNE_QUESTION = (
 
 _GABARIT_RELANCE = (
     "Tu rédiges une relance polie et brève, en français, à destination d'un utilisateur qui "
-    "simule une succession. Formule une seule question à partir du constat suivant, sans jamais "
-    "ajouter de chiffre ni de fait qui n'y figure pas : {fait_a_confirmer}. "
+    "simule une succession. Demande-lui {demande}. Contexte, à ne pas compléter d'un chiffre ni "
+    "d'un fait qui n'y figure pas : {fait_a_confirmer}. "
     "Fondement : {fondement_article}." + CONSIGNE_QUESTION
 )
+
+
+def texte_brut(texte: str) -> str:
+    """Retire le Markdown qu'un modèle ajoute parfois malgré la consigne (« **bien1** »)."""
+    return re.sub(r"\*\*|__|`|^#+\s*", "", texte, flags=re.MULTILINE).strip()
 
 
 def formuler_relance(constat: Constat, llm: LLMRouter) -> str:
@@ -188,9 +204,11 @@ def formuler_relance(constat: Constat, llm: LLMRouter) -> str:
     valider_valeurs([constat.fondement_article, *constat.contexte.values()])
     fait = _GABARITS_FAIT[constat.code].format(**constat.contexte)
     prompt = _GABARIT_RELANCE.format(
-        fait_a_confirmer=fait, fondement_article=constat.fondement_article
+        demande=_DEMANDES[constat.code].format(**constat.contexte),
+        fait_a_confirmer=fait,
+        fondement_article=constat.fondement_article,
     )
-    return llm.completion(alias="fast", prompt=prompt)
+    return texte_brut(llm.completion(alias="fast", prompt=prompt))
 
 
 def _acter_sans_question(state: SimulationState, constats: list[Constat]) -> SimulationState:

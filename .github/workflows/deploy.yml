@@ -41,8 +41,16 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       # `--provenance=false` : sans cela, Docker publie un index multi-manifestes que Lambda refuse.
+      # Trois essais : l'image de base d'AWS est téléchargée sans compte, avec un quota partagé
+      # entre toutes les machines de GitHub (« toomanyrequests: Data limit exceeded »).
       - name: Construire l'image
-        run: docker build --provenance=false -t "$IMAGE" .
+        run: |
+          for essai in 1 2 3; do
+            docker build --provenance=false -t "$IMAGE" . && exit 0
+            echo "Essai $essai échoué."
+            sleep 30
+          done
+          exit 1
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/devolu-api:${{ github.sha }}
 

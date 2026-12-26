@@ -34,7 +34,12 @@ from datetime import date
 
 from langgraph.types import interrupt
 
-from devolu.agents.nodes.adversary import CONSIGNE_QUESTION, detecter, formuler_relance
+from devolu.agents.nodes.adversary import (
+    CONSIGNE_QUESTION,
+    detecter,
+    formuler_relance,
+    texte_brut,
+)
 from devolu.agents.state import (
     EchangeElicitation,
     Question,
@@ -148,8 +153,10 @@ def elicitor(state: SimulationState, ref: ReferentielReader, llm: LLMRouter) -> 
             valider_valeurs([conjoint_ref])
             question = Question(
                 code="option_conjoint",
-                texte=llm.completion(
-                    alias="fast", prompt=_GABARIT_OPTION_CONJOINT.format(conjoint=conjoint_ref)
+                texte=texte_brut(
+                    llm.completion(
+                        alias="fast", prompt=_GABARIT_OPTION_CONJOINT.format(conjoint=conjoint_ref)
+                    )
                 ),
                 fondement_article=_ARTICLE_CONJOINT,
                 origine="elicitor",
